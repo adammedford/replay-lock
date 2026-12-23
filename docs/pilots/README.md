@@ -32,4 +32,6 @@ The [2026-09-23 real-application pilots](real-app-2026-09.md) record Epic Stack 
 
 The [2026-09-27 Epic mutation run](epic-mutation-2026-09-27.md) is the first schema 2 evidence: it scores each accepted callable against seeded logic mutants and records what the current cases protect.
 
+The [2026-12-23 declared external calls run](epic-external-2026-12-23.md) is the first schema 3 evidence: `useIsPending` recorded during a form navigation, its mutants, recording frequency and browser latency.
+
 The [issue #64 acceptance audit](issue-64-acceptance-audit.md) maps its delivered requirements to executable checks and preserved evidence, and distinguishes closure from the outstanding human-review gate in #105.

@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-23T22:07:01.241Z",
+  "pairs": 5,
+  "sourceRevision": "8473afd804b66dba6a23f317908dc35d1535e90d",
+  "measurement": "cold browser page, seeded search navigation, edit to visible HMR update",
+  "cachePolicy": "remove Vite dependency cache before each fresh server and browser",
+  "environment": {
+    "node": "22.19.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M4 Pro"
+  },
+  "runnerSha256": "17c8ecc90cdf2317d65298270d6e414f502b0466c6e41b61d1e6d0357a561b71",
+  "source": {
+    "packageJsonSha256": "499078b4d8092faddc3ab89b398758cb55d3824b34e23806f33c3660f51597c7",
+    "lockfileSha256": "143cea0291eb245f1bf241f06e74dfd862f87e681ef80a7ecbd64387647b5c51"
+  },
+  "runs": [
+    {
+      "pair": 0,
+      "mode": "disabled",
+      "status": "passed",
+      "port": 54495,
+      "coldPageMs": 5094.756541000001,
+      "navigationMs": 277.51254100000006,
+      "visibleHmrMs": 484.0793330000006,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 0,
+      "mode": "enabled",
+      "status": "passed",
+      "port": 54536,
+      "coldPageMs": 7230.570915999999,
+      "navigationMs": 327.7644160000018,
+      "visibleHmrMs": 3112.4551250000004,
+      "recordingBlocks": 13,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 1,
+      "mode": "enabled",
+      "status": "passed",
+      "port": 54579,
+      "coldPageMs": 6761.043459,
+      "navigationMs": 376.00624999999854,
+      "visibleHmrMs": 3411.011333000002,
+      "recordingBlocks": 14,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 1,
+      "mode": "disabled",
+      "status": "passed",
+      "port": 54622,
+      "coldPageMs": 6443.142292000004,
+      "navigationMs": 247.36108400000376,
+      "visibleHmrMs": 904.9730409999975,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 2,
+      "mode": "disabled",
+      "status": "passed",
+      "port": 54661,
+      "coldPageMs": 7141.973166000003,
+      "navigationMs": 255.0199159999902,
+      "visibleHmrMs": 470.85341699999117,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 2,
+      "mode": "enabled",
+      "status": "passed",
+      "port": 54698,
+      "coldPageMs": 8536.528957999995,
+      "navigationMs": 644.0993750000052,
+      "visibleHmrMs": 4700.631457999989,
+      "recordingBlocks": 13,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 3,
+      "mode": "enabled",
+      "status": "passed",
+      "port": 54741,
+      "coldPageMs": 8465.728082999995,
+      "navigationMs": 318.1916670000064,
+      "visibleHmrMs": 3474.524667000005,
+      "recordingBlocks": 14,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 3,
+      "mode": "disabled",
+      "status": "passed",
+      "port": 54795,
+      "coldPageMs": 6609.275958000013,
+      "navigationMs": 236.59829199998057,
+      "visibleHmrMs": 478.5032080000092,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 4,
+      "mode": "disabled",
+      "status": "passed",
+      "port": 54835,
+      "coldPageMs": 6374.28891599999,
+      "navigationMs": 184.1497500000114,
+      "visibleHmrMs": 456.68425000002026,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    },
+    {
+      "pair": 4,
+      "mode": "enabled",
+      "status": "passed",
+      "port": 54874,
+      "coldPageMs": 7587.048375000013,
+      "navigationMs": 340.7791670000006,
+      "visibleHmrMs": 4005.7357499999925,
+      "recordingBlocks": 13,
+      "cleanup": {
+        "ownedGroupExited": true
+      }
+    }
+  ],
+  "comparison": {
+    "coldPageMs": {
+      "disabledMedianMs": 6443.142292000004,
+      "enabledMedianMs": 7587.048375000013,
+      "overheadMs": 1143.906083000009,
+      "ratio": 1.1775385411587629
+    },
+    "navigationMs": {
+      "disabledMedianMs": 247.36108400000376,
+      "enabledMedianMs": 340.7791670000006,
+      "overheadMs": 93.41808299999684,
+      "ratio": 1.377658771094306
+    },
+    "visibleHmrMs": {
+      "disabledMedianMs": 478.5032080000092,
+      "enabledMedianMs": 3474.524667000005,
+      "overheadMs": 2996.021458999996,
+      "ratio": 7.261235889143586
+    }
+  }
+}
