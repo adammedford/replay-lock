@@ -40,7 +40,7 @@ export function startDevClient(settings: ClientSettings): void {
           validateDevValue(entry.observation.completion.value);
           if (!["return", "throw"].includes(observation.completion.kind) || Object.keys(observation.completion).some(key => !["kind", "value"].includes(key))) throw new Error();
           for (const event of entry.observation.trace) {
-            if (!["call", "return", "throw"].includes(event.kind) || Object.keys(event).some(key => !(event.kind === "call" ? ["kind", "id", "operation", "arguments"] : ["kind", "id", "value"]).includes(key))) throw new Error();
+            if (!["call", "return", "throw"].includes(event.kind) || Object.keys(event).some(key => !(event.kind === "call" ? ["kind", "id", "operation", "arguments"] : ["kind", "id", "value", "settled"]).includes(key))) throw new Error();
             assertDevSafe({ id: event.id, operation: event.operation });
             validateDevValue(event.kind === "call" ? event.arguments : event.value);
           }

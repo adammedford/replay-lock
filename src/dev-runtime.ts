@@ -326,7 +326,7 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
     append(frame, { kind: "call", id, operation, arguments: encodedArguments });
     frame.pending++;
   });
-  const settle = (kind: "return" | "throw", value: unknown): void => {
+  const settle = (kind: "return" | "throw", value: unknown, settled = false): void => {
     let encoded: DevValue | undefined, snapshot: Record<string, unknown> | undefined;
     // Serialize an effect value once; project the same sealed value into ancestors.
     if (!context.blocked) guarded(context, () => {
@@ -347,7 +347,7 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
         if (operation.startsWith("Response.") && args[0] && typeof args[0] === "object") {
           const handle = frame.responses.get(args[0]); if (handle) handle.used = true;
         }
-        append(frame, { kind, id, value: result });
+        append(frame, { kind, id, value: result, ...(settled && external ? { settled } : {}) });
       });
     }
   };
@@ -357,7 +357,7 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
   try { promise = nativePromise(result, context.configuration); } catch { block(context, "UNSUPPORTED_VALUE"); }
   if (promise) {
     if (!asynchronous) block(context, "UNSUPPORTED_EFFECT");
-    try { trackPromise(result as Promise<unknown>, value => settle("return", value), error => settle("throw", error)); }
+    try { trackPromise(result as Promise<unknown>, value => settle("return", value, true), error => settle("throw", error, true)); }
     catch { block(context, "UNSUPPORTED_VALUE"); }
   } else {
     if (asynchronous && !external) block(context, "UNSUPPORTED_EFFECT");
@@ -426,6 +426,13 @@ function replayEffect(frame: Replay, operation: string, args: readonly unknown[]
     if (!handle) throw latch(frame);
     handle.used = true;
   }
+  if (devExternalDeclaration(operation) !== undefined) {
+    // Current source decides whether a promise is joined; the recording decides
+    // whether there was one. An unjoined promise would hand the code its value early.
+    const settled = frame.trace.some((event) => event.kind !== "call" && event.id === call.id && event.settled);
+    if (settled && !asynchronous) throw latch(frame, { index: frame.cursor - 1, reason: "sequence", expected: call });
+    asynchronous = settled;
+  }
   if (asynchronous) {
     const promise = new Promise((resolve, reject) => { frame.pending.set(call.id, { operation, resolve, reject }); });
     // A replay mismatch may reject an unawaited effect; suppress engine-owned noise.
@@ -470,7 +477,7 @@ function validateTrace(trace: readonly TraceEvent[], options: DevCodecOptions): 
   if (options.isProxy?.(trace) || !Array.isArray(trace) || Object.getPrototypeOf(trace) !== Array.prototype) return invalid();
   const length = own(trace, "length") as number;
   if (length > MAX_EVENTS || Reflect.ownKeys(trace).length !== length + 1) return invalid();
-  const pending = new Set<number>();
+  const pending = new Map<number, string>();
   let previousId = -1, bytes = 0;
   const result: TraceEvent[] = [];
   for (let index = 0; index < length; index++) {
@@ -484,12 +491,14 @@ function validateTrace(trace: readonly TraceEvent[], options: DevCodecOptions): 
       if ((id as number) <= previousId || typeof operation !== "string" || !supported(operation) || keys.sort().join() !== "arguments,id,kind,operation") return invalid();
       const args = validateDevValue(own(event, "arguments"));
       if (args.kind !== "array") return invalid();
-      pending.add(id as number);
+      pending.set(id as number, operation);
       previousId = id as number;
       parsed = { kind, id: id as number, operation, arguments: args };
     } else {
-      if ((kind !== "return" && kind !== "throw") || !pending.delete(id as number) || keys.sort().join() !== "id,kind,value") return invalid();
-      parsed = { kind, id: id as number, value: validateDevValue(own(event, "value")) };
+      const operation = pending.get(id as number), settled = keys.includes("settled");
+      if ((kind !== "return" && kind !== "throw") || !pending.delete(id as number) || keys.sort().join() !== (settled ? "id,kind,settled,value" : "id,kind,value")) return invalid();
+      if (settled && (own(event, "settled") !== true || devExternalDeclaration(operation!) === undefined)) return invalid();
+      parsed = { kind, id: id as number, value: validateDevValue(own(event, "value")), ...(settled ? { settled } : {}) };
     }
     bytes += new TextEncoder().encode(json(parsed)).length;
     if (bytes > MAX_OBSERVATION_BYTES) return invalid();

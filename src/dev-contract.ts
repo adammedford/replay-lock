@@ -61,7 +61,8 @@ export type DevValue =
 export interface DevCompletion { kind: "return" | "throw"; value: DevValue }
 export type TraceEvent =
   | { kind: "call"; id: number; operation: string; arguments: DevValue }
-  | { kind: "return" | "throw"; id: number; value: DevValue };
+  /** `settled` marks a declared external call that returned a promise: replay must hand back a promise too. */
+  | { kind: "return" | "throw"; id: number; value: DevValue; settled?: true };
 export interface DevMetadata {
   locator: DevLocator;
   sourceGraphDigest: string;

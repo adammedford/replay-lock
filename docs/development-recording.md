@@ -132,24 +132,24 @@ effects: {
 
 Each entry is `<specifier>#<export>`, split at the last `#`; use `default` for a default export. Nothing is declared by default. A specifier resolves from the project root as Vite resolves it, so a relative import of the same file matches too. A malformed entry fails with `INVALID_POLICY`.
 
-Declaring a call states that its result is its whole influence on the caller. ReplayLock records its arguments and its result or thrown error, and does not check what else it does. Replay never runs it: calls must match the recorded order and arguments exactly (`EFFECT_TRACE_MISMATCH` otherwise), and imports of declared bindings are replaced by stubs. A module is not loaded during replay if everything imported from it is declared.
+Declaring a call states that its result is its whole influence on the caller. ReplayLock records its arguments and its result or thrown error, and does not check what else it does. Results are recorded as copies, so do not declare a call whose caller relies on object identity between results, or on a returned object or an argument changing later. Replay never runs it: calls must match the recorded order and arguments exactly (`EFFECT_TRACE_MISMATCH` otherwise), and imports of declared bindings are replaced by stubs. A module is not loaded during replay if everything project code imports from it is declared; an installed package that imports it still loads it, and is analyzed as usual. Whether the call returned a promise is recorded too, so removing an `await` fails.
 
 Direct calls (`useNavigation()`) and static member chains (`prisma.user.findFirst(...)`, with `prisma` declared) are supported. A call that returns a promise must be awaited, returned from an `async` function, or passed directly in a `Promise.all` array; its settled value is recorded. These uses are refused:
 
 | Use | Code |
 | --- | --- |
 | A function passed to a declared call, at any depth | `FUNCTION_VALUE` |
-| A declared binding used other than by calling it: aliased, returned, passed on, or read as data | `FUNCTION_VALUE` |
+| A declared binding used other than by calling it: aliased, returned, passed on, or read as data. For a namespace import, any use except `namespace.member` | `FUNCTION_VALUE` |
 | An optional call, spread arguments, or a computed member | `UNKNOWN_CALL` |
 | A declared call inside code ReplayLock does not instrument, such as a package | `UNINSTRUMENTED_EFFECT` |
-| A declared binding used while its module loads | `EFFECTFUL_INITIALIZATION` |
+| Module-level code that uses a declared binding other than to re-export it | `EFFECTFUL_INITIALIZATION` |
 | A call that changes its arguments (blocks the recording) | `MUTATED_INPUT` |
-| A result with methods, or another value the codec does not support (blocks the recording) | `UNSUPPORTED_VALUE` |
+| A result with methods, or another value the codec does not support (blocks the recording); a built-in function passed as an argument | `UNSUPPORTED_VALUE` |
 | A promise that is not joined as described above (blocks the recording) | `UNSUPPORTED_EFFECT` |
 
 `verify` exits `2` with `EXTERNAL_UNDECLARED` when a case depends on a call the configuration no longer declares, and with `EXTERNAL_OUTSIDE_CALL` when replayed code uses a stub outside a recorded call, even if it catches the error.
 
-Review labels a case `Pass-through` when its completion equals one recorded declared result, and prints the share of such candidates. A pass-through case protects the arguments of its calls and little else, so prefer cases whose function computes something from what it read. To see what a declaration would make eligible before configuring it, run `npm run yield:dev -- --root <project> --external <specifier>#<export>` from a ReplayLock checkout.
+Review labels a case `Pass-through` when its completion equals one recorded declared result, and prints their share of the accepted cases with declared calls. A pass-through case protects the arguments of its calls and little else, so prefer cases whose function computes something from what it read. To see what a declaration would make eligible before configuring it, run `npm run yield:dev -- --root <project> --external <specifier>#<export>` from a ReplayLock checkout.
 
 ## Values and privacy
 

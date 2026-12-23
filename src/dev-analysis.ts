@@ -217,7 +217,6 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     const [left, right] = [entry.specifier, specifier].map((text) => applyAlias(text, options).replace(/^node:/, ""));
     return left === right && !left!.startsWith(".");
   }).map((entry) => [entry.name, entry.declaration]));
-  const declaredExternal = (from: string, specifier: string, name: string): string | undefined => externals(from, specifier).get(name);
   const modules = new Map<string, DevModule>();
   // Excluded tests/configuration are fingerprinted but are not discovery roots.
   // Their imports can include an entire installed compiler/build toolchain.
@@ -244,8 +243,9 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
       if (builtins.has(applyAlias(specifier.text, options).replace(/^node:/, ""))) continue;
       if (inertAsset(file, specifier.text)) continue;
       const bare = ts.isImportDeclaration(statement) && !statement.importClause;
-      // Replay replaces every binding of this import, so it never loads the module.
-      if (declarations.length && externalOnlyImport(statement, (name) => declaredExternal(file, specifier.text, name) !== undefined)) continue;
+      // Replay replaces every binding of this import, so it never loads the
+      // module. Installed packages are not rewritten and do load it.
+      if (declarations.length && !installed(file) && externalOnlyImport(statement, externals(file, specifier.text))) continue;
       const dependency = resolve(file, specifier.text);
       if (!dependency) {
         // Unknown code imported only for its effects taints everything; an
@@ -404,48 +404,78 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     identities.set(expression, name);
     return name;
   };
-  // Import bindings that name a declared external, directly or through project
-  // re-exports. A namespace binding's first member is the export.
-  type ExternalBinding = { node: ts.Node; declaration?: string; namespace?: string };
-  const externalBindings = new Map<ts.SourceFile, Map<string, ExternalBinding>>();
-  if (declarations.length) {
-    const declaredSymbols = new Map<ts.Symbol, string>();
-    for (const { declaration, specifier, name } of declarations) {
-      const file = resolve(path.join(root, "package.json"), specifier);
-      const source = file ? modules.get(file)?.sourceFile : undefined;
-      const owner = source ? checker.getSymbolAtLocation(source) : undefined;
-      const found = owner ? checker.getExportsOfModule(owner).find((item) => item.name === name) : undefined;
-      const target = found && found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
-      if (target?.declarations?.length) declaredSymbols.set(target, declaration);
-    }
-    for (const module of modules.values()) {
-      const bindings = new Map<string, ExternalBinding>();
+  /**
+   * What replay substitutes for a name a module provides: a declared external's
+   * stub, or a namespace holding one, whose members are not tracked further.
+   */
+  type ExternalBinding = { declaration: string; opaque?: boolean };
+  type ExternalImport = { node: ts.Node; binding: ExternalBinding } | { node: ts.Node; members: ReadonlyMap<string, ExternalBinding> };
+  const none: ReadonlyMap<string, ExternalBinding> = new Map();
+  /** Substituted names of an imported module: those declared for it, and those a project module re-exports. */
+  const substituted = (from: string, specifier: string, visiting: ReadonlySet<string> = new Set()): ReadonlyMap<string, ExternalBinding> => {
+    const names = new Map<string, ExternalBinding>();
+    const file = resolve(from, specifier), module = file === undefined || installed(file) || visiting.has(file) ? undefined : modules.get(file);
+    if (module) {
+      const seen = new Set([...visiting, module.file]);
+      const imports = new Map([...externalImports(module, seen)].map(([name, item]) => [name, "binding" in item ? item.binding : opaque(item.members)]));
+      const own = new Set<string>();
       for (const statement of module.sourceFile.statements) {
-        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-        for (const node of importBindings(statement)) {
-          const local = (node as ts.ImportClause | ts.ImportSpecifier | ts.NamespaceImport).name!;
-          if (ts.isNamespaceImport(node)) { bindings.set(local.text, { node, namespace: statement.moduleSpecifier.text }); continue; }
-          const imported = ts.isImportSpecifier(node) ? (node.propertyName ?? node.name).text : "default";
-          const binding = checker.getSymbolAtLocation(local);
-          const declaration = declaredExternal(module.file, statement.moduleSpecifier.text, imported)
-            ?? (binding && binding.flags & ts.SymbolFlags.Alias ? declaredSymbols.get(checker.getAliasedSymbol(binding)) : undefined);
-          if (declaration) bindings.set(local.text, { node, declaration });
+        if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.exportClause) continue;
+        const source = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? substituted(module.file, statement.moduleSpecifier.text, seen) : imports;
+        if (ts.isNamespaceExport(statement.exportClause)) {
+          own.add(statement.exportClause.name.text);
+          if (source.size) names.set(statement.exportClause.name.text, opaque(source)!);
+        } else for (const element of statement.exportClause.elements) {
+          own.add(element.name.text);
+          const binding = element.isTypeOnly ? undefined : source.get(importedName(element));
+          if (binding) names.set(element.name.text, binding);
         }
       }
-      if (bindings.size) externalBindings.set(module.sourceFile, bindings);
+      for (const statement of module.sourceFile.statements) {
+        if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || statement.exportClause || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+        for (const [name, binding] of substituted(module.file, statement.moduleSpecifier.text, seen)) if (name !== "default" && !own.has(name)) names.set(name, binding);
+      }
     }
+    for (const [name, declaration] of externals(from, specifier)) names.set(name, { declaration });
+    return names;
+  };
+  const opaque = (members: ReadonlyMap<string, ExternalBinding>): ExternalBinding => ({ declaration: [...members.values()][0]!.declaration, opaque: true });
+  const externalImports = (module: DevModule, visiting?: ReadonlySet<string>): Map<string, ExternalImport> => {
+    const imports = new Map<string, ExternalImport>();
+    for (const statement of module.sourceFile.statements) {
+      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+      const nodes = importBindings(statement);
+      const members = nodes.length ? substituted(module.file, statement.moduleSpecifier.text, visiting) : none;
+      if (members.size) for (const node of nodes) {
+        const local = (node as ts.ImportClause | ts.ImportSpecifier | ts.NamespaceImport).name!.text;
+        if (ts.isNamespaceImport(node)) { imports.set(local, { node, members }); continue; }
+        const binding = members.get(ts.isImportSpecifier(node) ? importedName(node) : "default");
+        if (binding) imports.set(local, { node, binding });
+      }
+    }
+    return imports;
+  };
+  const externalBindings = new Map<ts.SourceFile, ReadonlyMap<string, ExternalImport>>();
+  if (declarations.length) for (const module of modules.values()) {
+    const imports = externalImports(module);
+    if (imports.size) externalBindings.set(module.sourceFile, imports);
   }
-  /** The declared external an identifier (or `namespace.export`) denotes, with the expression that denotes it. */
-  const externalReference = (node: ts.Identifier): { declaration: string; expression: ts.Node } | undefined => {
-    const binding = externalBindings.get(node.getSourceFile())?.get(node.text);
-    if (!binding || !referenceIdentifier(node)) return undefined;
+  /**
+   * The declared external an identifier (or `namespace.export`) denotes, with the
+   * expression that denotes it. An opaque one can only be refused.
+   */
+  const externalReference = (node: ts.Identifier): ExternalBinding & { expression: ts.Node } | undefined => {
+    const item = externalBindings.get(node.getSourceFile())?.get(node.text);
+    if (!item || !referenceIdentifier(node)) return undefined;
     const own = ts.isShorthandPropertyAssignment(node.parent) ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
-    if (own?.declarations?.[0] !== binding.node) return undefined;
-    if (binding.declaration) return { declaration: binding.declaration, expression: expressionSite(node) };
+    if (own?.declarations?.[0] !== item.node) return undefined;
     const site = expressionSite(node), parent = site.parent;
+    if ("binding" in item) return { ...item.binding, expression: site };
     const member = (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) && parent.expression === site ? memberName(parent) : undefined;
-    const declaration = member === undefined ? undefined : declaredExternal(node.getSourceFile().fileName, binding.namespace!, member);
-    return declaration ? { declaration, expression: expressionSite(parent) } : undefined;
+    // Any other use of the namespace could reach a stub unseen.
+    if (member === undefined) return { ...opaque(item.members), expression: site };
+    const binding = item.members.get(member);
+    return binding ? { ...binding, expression: expressionSite(parent) } : undefined;
   };
   /** A direct call of a declared external, or of a static member chain on it. */
   const externalCall = (node: ts.Node): string | undefined => {
@@ -461,7 +491,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
       chain.add(callee);
     }
     const reference = ts.isIdentifier(callee) ? externalReference(callee) : undefined;
-    if (!reference) return undefined;
+    if (!reference || reference.opaque) return undefined;
     // `namespace.export` spends the first member on the export itself.
     const own = unwrap(reference.expression as ts.Expression);
     return chain.has(own) ? devExternalOperation(reference.declaration, own === callee ? members : members.slice(1)) : undefined;
@@ -729,22 +759,18 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     }
     // Resolution-independent: the transform may rely on this before analysis.
     module.initializationTaintsModule = module.problems.has("EFFECTFUL_INITIALIZATION") || module.problems.has("UNSUPPORTED_SOURCE") || module.moduleProblems.size > 0;
-    // Importing this module at replay would touch a stub, which throws, so no
-    // importer could be verified. Passing the binding along does not touch it.
-    if (externalBindings.has(module.sourceFile)) {
-      const touches = (child: ts.Node): void => {
-        if (ts.isFunctionLike(child) || ts.isTypeNode(child) || ts.isImportDeclaration(child)) {
-          if (ts.isFunctionLike(child) && child.name && ts.isComputedPropertyName(child.name)) touches(child.name.expression);
+    // Module code that uses a declared binding gets a stub at replay, which
+    // throws or misleads it. Re-exporting one is only a link.
+    if (externalBindings.has(module.sourceFile) && !installed(module.file)) {
+      const uses = (child: ts.Node): void => {
+        if (ts.isFunctionLike(child) || ts.isTypeNode(child) || ts.isImportDeclaration(child) || ts.isExportDeclaration(child)) {
+          if (ts.isFunctionLike(child) && child.name && ts.isComputedPropertyName(child.name)) uses(child.name.expression);
           return;
         }
-        const reference = ts.isIdentifier(child) ? externalReference(child) : undefined;
-        if (reference) {
-          const { expression: { parent }, expression } = reference;
-          if (calleePosition(expression) || ((ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent) || ts.isExpressionWithTypeArguments(parent)) && parent.expression === expression)) module.problems.at("EFFECTFUL_INITIALIZATION", child);
-        }
-        ts.forEachChild(child, touches);
+        if (ts.isIdentifier(child) && externalReference(child)) module.problems.at("EFFECTFUL_INITIALIZATION", child);
+        ts.forEachChild(child, uses);
       };
-      touches(module.sourceFile);
+      uses(module.sourceFile);
     }
   }
   // References made while a declaration initializes carry its dependencies' taint.
@@ -1328,15 +1354,19 @@ function importBindings(node: ts.ImportDeclaration | ts.ExportDeclaration): ts.N
     ...(named && ts.isNamedImports(named) ? named.elements.filter((element) => !element.isTypeOnly) : []),
   ];
 }
+/** The name a specifier takes from its module, before any `as`. */
+export function importedName(element: ts.ImportSpecifier | ts.ExportSpecifier): string { return (element.propertyName ?? element.name).text; }
+/** Replay rewrites project modules only; installed packages run as they are. */
+export function installed(file: string): boolean { return posix(file).includes("/node_modules/"); }
 /** An import or named re-export that binds only declared externals. */
-function externalOnlyImport(node: ts.ImportDeclaration | ts.ExportDeclaration, declared: (name: string) => boolean): boolean {
+function externalOnlyImport(node: ts.ImportDeclaration | ts.ExportDeclaration, declared: ReadonlyMap<string, string>): boolean {
   if (ts.isExportDeclaration(node)) {
     if (!node.exportClause || !ts.isNamedExports(node.exportClause)) return false;
     const elements = node.exportClause.elements.filter((element) => !element.isTypeOnly);
-    return elements.length > 0 && elements.every((element) => declared((element.propertyName ?? element.name).text));
+    return elements.length > 0 && elements.every((element) => declared.has(importedName(element)));
   }
   const bindings = importBindings(node);
-  return bindings.length > 0 && bindings.every((binding) => !ts.isNamespaceImport(binding) && declared(ts.isImportSpecifier(binding) ? (binding.propertyName ?? binding.name).text : "default"));
+  return bindings.length > 0 && bindings.every((binding) => !ts.isNamespaceImport(binding) && declared.has(ts.isImportSpecifier(binding) ? importedName(binding) : "default"));
 }
 function runtimeImport(node: ts.Statement): node is ts.ImportDeclaration | ts.ExportDeclaration {
   if (ts.isExportDeclaration(node)) return !!node.moduleSpecifier && !node.isTypeOnly;

@@ -53,10 +53,10 @@ function traceEvents(value: unknown): TraceEvent[] {
   if (!Array.isArray(value)) fail();
   if (value.length > DEV_ARTIFACT_LIMITS.maxTraceEvents) fail("OVERSIZED_OBSERVATION");
   let previousId = -1;
-  const pending = new Set<number>();
+  const pending = new Map<number, string>();
   const events: TraceEvent[] = [];
   for (const entry of value) {
-    const event = record(entry, ["kind", "id"], ["operation", "arguments", "value"]);
+    const event = record(entry, ["kind", "id"], ["operation", "arguments", "value", "settled"]);
     if (!Number.isSafeInteger(event.id) || (event.id as number) < 0) fail();
     const id = event.id as number;
     if (event.kind === "call") {
@@ -65,12 +65,14 @@ function traceEvents(value: unknown): TraceEvent[] {
       const args = valueNode(event.arguments);
       if (args.kind !== "array") fail();
       previousId = id;
-      pending.add(id);
+      pending.set(id, event.operation);
       events.push({ kind: "call", id, operation: event.operation, arguments: args });
     } else {
-      record(event, ["kind", "id", "value"]);
+      record(event, ["kind", "id", "value"], ["settled"]);
+      const operation = pending.get(id), settled = Object.hasOwn(event, "settled");
       if ((event.kind !== "return" && event.kind !== "throw") || !pending.delete(id)) fail();
-      events.push({ kind: event.kind, id, value: valueNode(event.value) });
+      if (settled && (event.settled !== true || !devExternalDeclaration(operation!))) fail();
+      events.push({ kind: event.kind, id, value: valueNode(event.value), ...(settled ? { settled: true } : {}) });
     }
   }
   if (pending.size) fail("INCOMPLETE_OBSERVATION");
@@ -380,17 +382,21 @@ async function jsonFiles(directory: string): Promise<string[]> {
   catch (error) { if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return []; throw error; }
 }
 
+/** The order review presents candidates in: by callable and realm, then by input group. */
+export function sortDevCandidates<T extends Pick<DevCase, "caseId" | "locator" | "environment" | "arguments" | "trace">>(candidates: readonly T[]): T[] {
+  const key = (candidate: T): string => [candidate.locator.module, candidate.locator.namePath.join("."), candidate.locator.kind, candidate.environment, createDevGroupId(candidate), candidate.caseId].join("\0");
+  return candidates.map((candidate) => ({ candidate, key: key(candidate) })).sort((a, b) => a.key.localeCompare(b.key)).map(({ candidate }) => candidate);
+}
+
 /** Batch review never silently replaces a previously accepted oracle. */
 export async function reviewDevCandidates(root: string, decisions?: AsyncIterator<string>): Promise<number> {
   const pendingDirectory = path.join(root, ".replaylock/observations/pending-v2");
-  const candidates = await Promise.all((await jsonFiles(pendingDirectory)).map(async (filename) => {
+  const candidates = sortDevCandidates(await Promise.all((await jsonFiles(pendingDirectory)).map(async (filename) => {
     const candidate = parseDevCandidate(await readFile(path.join(pendingDirectory, filename), "utf8"));
     if (filename !== `${candidate.caseId}.json`) fail("CASE_ID_MISMATCH");
     return candidate;
-  }));
+  })));
   const groupIds = new Map(candidates.map(candidate => [candidate.caseId, createDevGroupId(candidate)]));
-  const reviewKey = (candidate: DevCandidate) => `${candidate.locator.module}\0${candidate.locator.namePath.join(".")}\0${candidate.locator.kind}\0${candidate.environment}\0${groupIds.get(candidate.caseId)}\0${candidate.caseId}`;
-  candidates.sort((a, b) => reviewKey(a).localeCompare(reviewKey(b)));
   const groupCounts = new Map<string, number>();
   for (const id of groupIds.values()) groupCounts.set(id, (groupCounts.get(id) ?? 0) + 1);
   if (!candidates.length) return 0;
@@ -398,7 +404,8 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
   const answers = decisions ?? terminal![Symbol.asyncIterator]();
   const next = async (prompt: string) => { stdout.write(prompt); const answer = await answers.next(); return answer.done ? "" : answer.value; };
   const batch = new Set<string>();
-  let passThroughs = 0;
+  // Of the accepted cases that depend on a declared call, how many only restate one.
+  let externalCases = 0, passThroughs = 0;
   let previousGroup: string | undefined;
   try {
     for (const candidate of candidates) {
@@ -414,7 +421,7 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
       }
       console.log(`Target: ${candidate.locator.module}#${candidate.locator.namePath.join(".")} (${candidate.environment})\n${devArtifactJson(candidate)}`);
       const passThrough = devPassThrough(candidate);
-      if (passThrough) { passThroughs++; console.log(`Pass-through: the completion equals the recorded result of ${passThrough}`); }
+      if (passThrough) console.log(`Pass-through: the completion equals the recorded result of ${passThrough}`);
       if (existing) console.log(`Replacement diff:\n${devArtifactJson(existing).split("\n").map((line) => `- ${line}`).join("\n")}\n${devArtifactJson(toDevCase(candidate)).split("\n").map((line) => `+ ${line}`).join("\n")}`);
       const decision = batch.has(candidate.locator.module) && !existing ? "accept" : parseReviewDecision(await next("[a]ccept, [r]eject, [s]kip, [af] accept file, [t] numeric tolerance? "));
       if (!decision) { console.error(`No review decision recorded; retained ${candidate.caseId}`); return 2; }
@@ -430,10 +437,12 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
       if (existing && (await next("Replace accepted case? Type replace: ")).trim().toLowerCase() !== "replace") { console.error(`Replacement not confirmed; retained ${candidate.caseId}`); return 2; }
       await atomicWrite(casePath, devArtifactJson(artifact), { durable: true });
       await unlink(pendingPath);
+      if (devCaseExternals(candidate).length) externalCases++;
+      if (passThrough) passThroughs++;
       console.log(`Accepted ${candidate.caseId}${artifact.comparison === "exact" ? "" : ` (tolerance ${artifact.comparison.leaves.map((leaf) => `${formatLeafPath(leaf.path)} +/-${leaf.epsilon}`).join(", ")})`}`);
       if (decision === "accept-remaining-in-file") batch.add(candidate.locator.module);
     }
-    if (candidates.some((candidate) => devCaseExternals(candidate).length)) console.log(`Pass-through share: ${passThroughs} of ${candidates.length} candidate(s)`);
+    if (externalCases) console.log(`Pass-through share: ${passThroughs} of ${externalCases} accepted case(s) with declared calls`);
   } finally { terminal?.close(); }
   return 0;
 }

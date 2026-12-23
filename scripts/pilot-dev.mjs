@@ -9,6 +9,7 @@ import ts from 'typescript';
 import {seedReturnRegression,attachEpicMiddlewareHost,generateLogicMutants} from './pilot-dev-edit.mjs';
 import { PILOTS, PILOT_SCHEMA_VERSION, MUTANT_LIMIT, MISMATCH_CODES, stagesFor, countKeysFor, sha256, parseScan, validatePilotReport } from './pilot-dev-manifest.mjs';
 const REVIEW_LIMIT=2;
+const callableOf=artifact=>`${artifact.locator.module}#${artifact.locator.namePath.join('.')}`;
 const RUN_STAGES=stagesFor(PILOT_SCHEMA_VERSION),RUN_COUNT_KEYS=countKeysFor(PILOT_SCHEMA_VERSION);
 const repo=fileURLToPath(new URL('../',import.meta.url));
 const options=process.argv.slice(2),option=name=>{const i=options.indexOf(name);return i<0?undefined:options[i+1];};
@@ -119,19 +120,21 @@ async function runPilot(pin,settings){
     stage='record';const captureOutput=path.join(temporary,'capture.json');const request=path.join(temporary,'capture-request.json');await writeFile(request,JSON.stringify({root,cli,id:pin.id,output:captureOutput}));
     await run([process.execPath,fileURLToPath(import.meta.url),'--record-probe',request],root,300000);
     const captured=JSON.parse(await readFile(captureOutput,'utf8'));Object.assign(result.counts,{observations:captured.observations,candidates:captured.candidates});result.workflows=captured.workflows;result.stages.workload={...result.stages.record};
-    const {createDevGroupId,devCaseExternals,devPassThrough}=await import(pathToFileURL(path.join(installed,'dist/dev-artifacts.js')).href);
+    const {parseDevExternal}=await import(pathToFileURL(path.join(installed,'dist/dev-contract.js')).href);
+    const {sortDevCandidates,devCaseExternals,devPassThrough}=await import(pathToFileURL(path.join(installed,'dist/dev-artifacts.js')).href);
     // Every case is replayed in its own process, once per mutant. The scripted
     // reviewer therefore accepts two cases per callable and realm and skips the
     // rest, in the order review presents them.
     const pendingDirectory=path.join(root,'.replaylock/observations/pending-v2'),accepting=new Map();
-    const presented=(await Promise.all((await readdir(pendingDirectory)).filter(name=>name.endsWith('.json')).map(async name=>JSON.parse(await readFile(path.join(pendingDirectory,name),'utf8'))))).map(candidate=>{const owner=[candidate.locator.module,candidate.locator.namePath.join('.'),candidate.locator.kind,candidate.environment].join('\0');return {owner,key:[owner,createDevGroupId(candidate),candidate.caseId].join('\0')};}).sort((a,b)=>a.key.localeCompare(b.key));
-    const decisions=presented.map(({owner})=>{const count=(accepting.get(owner)??0)+1;accepting.set(owner,count);return count<=REVIEW_LIMIT?'a':'s';});
+    const presented=sortDevCandidates(await Promise.all((await readdir(pendingDirectory)).filter(name=>name.endsWith('.json')).map(async name=>JSON.parse(await readFile(path.join(pendingDirectory,name),'utf8')))));
+    const decisions=presented.map(candidate=>{const owner=`${candidate.environment} ${callableOf(candidate)}`;const count=(accepting.get(owner)??0)+1;accepting.set(owner,count);return count<=REVIEW_LIMIT?'a':'s';});
     result.reviewLimit=REVIEW_LIMIT;
     stage='review';await run([process.execPath,cli,'review'],root,60000,decisions.join('\n')+'\n');result.counts.accepted=(await readdir(path.join(root,'.replaylock/cases'))).length;
     const accepted=await Promise.all((await readdir(path.join(root,'.replaylock/cases'))).sort().map(async file=>JSON.parse(await readFile(path.join(root,'.replaylock/cases',file),'utf8'))));
-    // Mid-navigation: a declared hook returned a navigation whose state was not idle.
-    const pending=event=>event.kind==='return'&&event.value.kind==='record'&&event.value.entries.some(({key,value})=>key==='state'&&value.kind==='string'&&['loading','submitting'].includes(value.value));
-    result.externals={declared:pin.external??[],cases:accepted.filter(artifact=>devCaseExternals(artifact).length).map(artifact=>({callable:`${artifact.locator.module}#${artifact.locator.namePath.join('.')}`,caseId:artifact.caseId,environment:artifact.environment,operations:artifact.trace.flatMap(event=>event.kind==='call'?[event.operation]:[]),pending:artifact.trace.some(pending),completion:artifact.completion,passThrough:devPassThrough(artifact)!==undefined}))};
+    // Mid-navigation: a declared hook returned a form navigation that was not idle. A link navigation has no form data.
+    const field=(event,name)=>event.kind==='return'&&event.value.kind==='record'?event.value.entries.find(entry=>entry.key===name)?.value:undefined;
+    const pending=event=>['loading','submitting'].includes(field(event,'state')?.value)&&field(event,'formData')?.kind==='formData';
+    result.externals={declared:pin.external??[],cases:accepted.filter(artifact=>devCaseExternals(artifact).length).map(artifact=>({callable:callableOf(artifact),caseId:artifact.caseId,environment:artifact.environment,operations:artifact.trace.flatMap(event=>event.kind==='call'?[event.operation]:[]),pending:artifact.trace.some(pending),completion:artifact.completion,passThrough:devPassThrough(artifact)!==undefined}))};
     result.counts.passThrough=result.externals.cases.filter(entry=>entry.passThrough).length;
     // Native network during replay fails explicitly, while loopback serves Vitest.
     const guard=path.join(temporary,'offline.mjs');await writeFile(guard,`import http from 'node:http';import https from 'node:https';import net from 'node:net';const fail=()=>{throw Error('PILOT_OFFLINE_NETWORK')};globalThis.fetch=fail;https.request=fail;https.get=fail;const connect=net.Socket.prototype.connect;net.Socket.prototype.connect=function(...args){const first=args[0];const host=typeof first==='object'?first.host:typeof args[1]==='string'?args[1]:undefined;if(host&&!['localhost','127.0.0.1','::1'].includes(host))fail();return connect.apply(this,args);};`);
@@ -154,16 +157,16 @@ async function runPilot(pin,settings){
     // mismatch diagnostic; a mutant that breaks verify some other way fails the stage.
     stage='mutation';
     const grouped=new Map();
-    for(const artifact of cases){const key=`${artifact.locator.module}#${artifact.locator.namePath.join('.')}`;grouped.set(key,{locator:artifact.locator,cases:(grouped.get(key)?.cases??0)+1});}
+    for(const artifact of cases){const key=callableOf(artifact);grouped.set(key,{locator:artifact.locator,cases:(grouped.get(key)?.cases??0)+1});}
     result.mutation={limit:MUTANT_LIMIT,callables:[]};
     const mismatch=code=>new RegExp(`(?<![A-Z_])${code}`);
     const caseDirectory=path.join(root,'.replaylock/cases'),allCases=path.join(temporary,'accepted-cases');await rename(caseDirectory,allCases);
     for(const [callable,{locator,cases:caseCount}] of [...grouped].sort(([a],[b])=>a.localeCompare(b))){
-      const file=path.join(root,locator.module),pristine=await readFile(file,'utf8'),generated=generateLogicMutants(pristine,locator,ts,(pin.external??[]).map(declaration=>declaration.slice(declaration.lastIndexOf('#')+1)));
+      const file=path.join(root,locator.module),pristine=await readFile(file,'utf8'),generated=generateLogicMutants(pristine,locator,ts,(pin.external??[]).map(declaration=>parseDevExternal(declaration).name));
       if(!generated)throw Error('MUTATION_TARGET_NOT_FOUND');
       // Only the mutated callable's cases run, so a detection is attributable to them.
       await rm(caseDirectory,{recursive:true,force:true});await mkdir(caseDirectory);
-      for(const artifact of cases)if(`${artifact.locator.module}#${artifact.locator.namePath.join('.')}`===callable)await copyFile(path.join(allCases,`${artifact.caseId}.json`),path.join(caseDirectory,`${artifact.caseId}.json`));
+      for(const artifact of cases)if(callableOf(artifact)===callable)await copyFile(path.join(allCases,`${artifact.caseId}.json`),path.join(caseDirectory,`${artifact.caseId}.json`));
       const entry={callable,cases:caseCount,generated:generated.length,applied:0,detected:0,mutants:[]};
       for(const mutant of generated.slice(0,MUTANT_LIMIT)){
         await writeFile(file,mutant.source);

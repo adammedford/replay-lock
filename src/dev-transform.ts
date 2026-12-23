@@ -2,7 +2,7 @@ import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import MagicString from "magic-string";
 import ts from "typescript";
-import { buildDevProject, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
+import { buildDevProject, importedName, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
 import { typescriptScriptKind } from "./typescript-script-kind.js";
 import type { DevEnvironment, ResolvedDevOptions, DevTransformOptions, DevTransformResult } from "./dev-contract.js";
 
@@ -238,12 +238,11 @@ function externalImports(source: ts.SourceFile, declared: (specifier: string) =>
       } else if (ts.isNamespaceExport(clause)) {
         add((names) => `import * as ${names.local} ${from} const ${names.local}_0 = ${wrap(names, names.local)}; export { ${names.local}_0 as ${clause.name.getText()} };`);
       } else {
-        const imported = (element: ts.ExportSpecifier): string => (element.propertyName ?? element.name).text;
-        const replaced = clause.elements.filter((element) => !element.isTypeOnly && externals.has(imported(element)));
+        const replaced = clause.elements.filter((element) => !element.isTypeOnly && externals.has(importedName(element)));
         const kept = clause.elements.filter((element) => !element.isTypeOnly && !replaced.includes(element));
         if (replaced.length) add(({ stub, local }) => [
           ...(kept.length ? [`export { ${kept.map((element) => element.getText()).join(", ")} } ${from}`] : []),
-          ...replaced.map((element, index) => `const ${local}_${index} = ${stubOf(stub, imported(element))}; export { ${local}_${index} as ${element.name.getText()} };`),
+          ...replaced.map((element, index) => `const ${local}_${index} = ${stubOf(stub, importedName(element))}; export { ${local}_${index} as ${element.name.getText()} };`),
         ].join(" "));
       }
       continue;
@@ -251,9 +250,8 @@ function externalImports(source: ts.SourceFile, declared: (specifier: string) =>
     const clause = statement.importClause;
     if (!clause || clause.isTypeOnly) continue;
     const named = clause.namedBindings;
-    const imported = (element: ts.ImportSpecifier): string => (element.propertyName ?? element.name).text;
     const elements = named && ts.isNamedImports(named) ? named.elements.filter((element) => !element.isTypeOnly) : [];
-    const replaced = elements.filter((element) => externals.has(imported(element)));
+    const replaced = elements.filter((element) => externals.has(importedName(element)));
     const kept = elements.filter((element) => !replaced.includes(element));
     const defaultStub = clause.name && externals.has("default") ? clause.name.text : undefined;
     const star = named && ts.isNamespaceImport(named) ? named.name.text : undefined;
@@ -268,7 +266,7 @@ function externalImports(source: ts.SourceFile, declared: (specifier: string) =>
       return [
         ...(own.length ? [`import ${own.join(", ")} ${from}`] : []),
         ...(defaultStub ? [`const ${defaultStub} = ${stubOf(names.stub, "default")};`] : []),
-        ...replaced.map((element) => `const ${element.name.text} = ${stubOf(names.stub, imported(element))};`),
+        ...replaced.map((element) => `const ${element.name.text} = ${stubOf(names.stub, importedName(element))};`),
         ...(star ? [`const ${star} = ${wrap(names, names.local)};`] : []),
       ].join(" ");
     });

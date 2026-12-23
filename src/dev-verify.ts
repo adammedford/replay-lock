@@ -9,6 +9,7 @@ import ts from "typescript";
 import type { DevCase, DevEnvironment, DevTarget, ResolvedDevOptions } from "./dev-contract.js";
 import { devArtifactJson, devCaseExternals, parseDevCase } from "./dev-artifacts.js";
 import { analyzeDevProject, createDevProjectCache } from "./dev-transform.js";
+import { installed } from "./dev-analysis.js";
 import { resolveCallableModuleLocator } from "./callable-locator.js";
 import { findProjectConfiguration } from "./project-configuration.js";
 import { assertDevSafe } from "./dev-values.js";
@@ -220,7 +221,7 @@ export async function runDevVerificationWorker(input: WorkerInput): Promise<numb
   ];
   const replayModule = (id: string): string | undefined => {
     const cleanId = id.split("?")[0]!;
-    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(cleanId) || cleanId.includes("/node_modules/") || cleanId.startsWith(temporary) || cleanId === configuration || cleanId.startsWith(path.dirname(runtimePath) + path.sep)) return;
+    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(cleanId) || installed(cleanId) || cleanId.startsWith(temporary) || cleanId === configuration || cleanId.startsWith(path.dirname(runtimePath) + path.sep)) return;
     return resolveCallableModuleLocator(root, cleanId).ok ? cleanId : undefined;
   };
   const plugin: Plugin = {

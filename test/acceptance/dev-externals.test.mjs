@@ -20,11 +20,13 @@ const hooks = {
     export function useFile() { const form = new FormData(); form.append('upload', new Blob(['x']), 'x.txt'); return form; }
     export function useClient() { return { name: 'client', refresh() { return reads; } }; }
     export function tag(record) { record.tagged = true; return record.id; }
+    export async function find(id) { return { id, visits: 2 }; }
+    export function refuse() { throw new TypeError('refused'); }
     export const plain = 7;
     if (globalThis.__hooksForbidden) throw new Error('the real module was loaded');
   `,
 };
-const EXTERNAL = ['useStatus', 'useForm', 'useFile', 'useClient', 'tag'].map(name => `hooks#${name}`);
+const EXTERNAL = ['useStatus', 'useForm', 'useFile', 'useClient', 'tag', 'find', 'refuse'].map(name => `hooks#${name}`);
 
 /** Records one live call of a transformed module in this process. */
 let outputs = 0;
@@ -88,6 +90,41 @@ test('a recorded declared call replays without loading its module, and logic cha
   const undeclared = await command(root, ['verify']);
   assert.equal(undeclared.status, 2, undeclared.output);
   assert.match(undeclared.output, /EXTERNAL_UNDECLARED.*hooks#useStatus/);
+});
+
+test('a recorded promise replays as one, so removing its await is detected', { timeout: 60000 }, async t => {
+  const root = await fixture(t, hooks);
+  const source = `import { find } from 'hooks';\nexport async function target(id) { const user = await find(id); return user.visits > 1 ? 'returning' : 'new'; }`;
+  const { observation } = await record(root, source, ['a']);
+  assert.equal(observation.trace[1].settled, true);
+  await saved(root, observation);
+  const passed = await command(root, ['verify']);
+  assert.equal(passed.status, 0, passed.output);
+  await put(root, 'src/target.js', source.replace('await ', ''));
+  const removed = await command(root, ['verify']);
+  assert.equal(removed.status, 1, removed.output);
+  assert.match(removed.output, /TRACE_MISMATCH/);
+});
+
+test('a declared binding re-exported by a project module replays through its stub', { timeout: 60000 }, async t => {
+  const root = await fixture(t, hooks);
+  const { observation } = await record(root, label, ['users']);
+  await saved(root, observation);
+  await put(root, 'node_modules/hooks/index.js', `throw new Error('the real module was loaded');`);
+  await put(root, 'src/barrel.js', `export { useStatus as current } from 'hooks';`);
+  await put(root, 'src/target.js', label.replace("{ useStatus } from 'hooks'", "{ current as useStatus } from './barrel.js'"));
+  const result = await command(root, ['verify']);
+  assert.equal(result.status, 0, result.output);
+});
+
+test('a synchronous throw from a joined call replays before later calls run', { timeout: 60000 }, async t => {
+  const root = await fixture(t, hooks);
+  const { observation, blocks } = await record(root, `import { find, refuse } from 'hooks';\nexport async function target(id) { try { return await Promise.all([refuse(), find(id)]); } catch (error) { return error.message; } }`, ['a']);
+  assert.equal(blocks, '[]');
+  assert.equal(observation.trace.length, 2);
+  await saved(root, observation);
+  const result = await command(root, ['verify']);
+  assert.equal(result.status, 0, result.output);
 });
 
 test('verify refuses a case whose module now touches a declared binding while loading', { timeout: 60000 }, async t => {

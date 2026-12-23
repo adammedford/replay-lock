@@ -52,8 +52,8 @@ function bufferType(): { prototype: object; from(value: Uint8Array): Uint8Array 
   return (globalThis as typeof globalThis & { Buffer?: { prototype: object; from(value: Uint8Array): Uint8Array } }).Buffer;
 }
 /**
- * The engine's own FormData, taken before application code can replace it. A
- * polyfilled or patched one is unsupported: reading it would run that code.
+ * The realm's FormData when this module loads. One replaced or patched later is
+ * unsupported: reading it would run that code.
  */
 const NativeFormData = (globalThis as { FormData?: typeof FormData }).FormData;
 const formDataMethods = NativeFormData ? (Reflect.ownKeys(NativeFormData.prototype).map((key) => [key, Object.getOwnPropertyDescriptor(NativeFormData.prototype, key)!.value as unknown] as const)) : [];
