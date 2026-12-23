@@ -7,7 +7,7 @@ import type { Plugin } from "vite";
 import MagicString from "magic-string";
 import ts from "typescript";
 import type { DevCase, DevEnvironment, DevTarget, ResolvedDevOptions } from "./dev-contract.js";
-import { devArtifactJson, parseDevCase } from "./dev-artifacts.js";
+import { devArtifactJson, devCaseExternals, parseDevCase } from "./dev-artifacts.js";
 import { analyzeDevProject, createDevProjectCache } from "./dev-transform.js";
 import { resolveCallableModuleLocator } from "./callable-locator.js";
 import { findProjectConfiguration } from "./project-configuration.js";
@@ -76,13 +76,16 @@ export function reportDevVerificationError(error: unknown): void {
 }
 
 /** Requalify every target from current source without importing project modules. */
-export async function preflightDevCases(root: string, cases: readonly DevCase[], options: ResolvedDevOptions): Promise<void> {
+export async function preflightDevCases(root: string, cases: readonly DevCase[], options: ResolvedDevOptions, shared?: ReturnType<typeof createDevProjectCache>): Promise<void> {
   root = await realpath(root);
   const parsed = cases.map((artifact) => parseDevCase(JSON.stringify(artifact)));
-  const project = createDevProjectCache(root, options);
+  const project = shared ?? createDevProjectCache(root, options);
   const analyses = new Map<DevEnvironment, Awaited<ReturnType<typeof analyzeDevProject>>>();
   for (const artifact of parsed) {
     const target = `${artifact.locator.module}#${artifact.locator.namePath.join(".")}`;
+    // Before eligibility: without its declaration the callable would only look unsafe.
+    const undeclared = devCaseExternals(artifact).find((declaration) => !options.effects.external?.includes(declaration));
+    if (undeclared) failure("EXTERNAL_UNDECLARED", `${target} was recorded with ${undeclared}, which effects.external no longer declares`);
     const absolute = path.resolve(root, artifact.locator.module);
     const resolved = resolveCallableModuleLocator(root, absolute);
     if (!resolved.ok || resolved.locator !== artifact.locator.module) failure("ORPHANED_CALLABLE", target);
@@ -195,11 +198,11 @@ interface WorkerInput { root: string; cases: DevCase[]; options: ResolvedDevOpti
 /** Internal child-process entrypoint; adapters and callables are only loaded by Vitest. */
 export async function runDevVerificationWorker(input: WorkerInput): Promise<number> {
   const { root, cases, options, temporary, index, phase } = input;
-  await preflightDevCases(root, cases, options);
+  const project = createDevProjectCache(root, options);
+  await preflightDevCases(root, cases, options, project);
   const realm = cases[0]!.environment;
   const runtime = cases[0]!.provenance.runtimeProfile;
   const configuration = await findProjectConfiguration(root);
-  const project = createDevProjectCache(root, options);
   const analysis = phase === "replay" ? project.analyze(realm) : undefined;
   const targets = analysis ? cases.map((artifact) => analysis.targets.find((entry) => identity(entry) === identity(artifact))!) : [];
   const filename = path.join(temporary, `replay-${index}.test.mjs`);

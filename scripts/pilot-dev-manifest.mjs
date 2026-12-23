@@ -4,17 +4,22 @@ import { createHash } from "node:crypto";
 export const BASELINE_SHA256 = "54ef6aa5b986788844f9c6377a4fdd0b48bdccb1937600537f76ab5ec9801627";
 export const PILOTS = Object.freeze([
   Object.freeze({ id: "homer", repository: "https://github.com/bastienwirtz/homer.git", revision: "daa017dfe1ea8d0875697aede091319b6134bb4b", realm: "browser", manager: "pnpm", managerVersion: "11.9.0", lockfile: "pnpm-lock.yaml", config: "vite.config.js", workflows: ["bundled-dashboard", "service-filter", "local-dummy-service"] }),
-  Object.freeze({ id: "epic-stack", repository: "https://github.com/epicweb-dev/epic-stack.git", revision: "8473afd804b66dba6a23f317908dc35d1535e90d", realm: "node", manager: "npm", managerVersion: "11.5.2", lockfile: "package-lock.json", config: "vite.config.ts", workflows: ["seeded-user-search", "missing-user-search", "profile-navigation", "notes-navigation"] }),
+  Object.freeze({ id: "epic-stack", repository: "https://github.com/epicweb-dev/epic-stack.git", revision: "8473afd804b66dba6a23f317908dc35d1535e90d", realm: "node", manager: "npm", managerVersion: "11.5.2", lockfile: "package-lock.json", config: "vite.config.ts", workflows: ["seeded-user-search", "missing-user-search", "profile-navigation", "notes-navigation", "pending-user-search"], external: ["react-router#useFormAction", "react-router#useNavigation"] }),
 ]);
 export const STAGES = ["checkout", "install", "scan", "record", "workload", "review", "offlineReplay", "refactorReplay", "regression"];
 export const COUNT_KEYS = ["eligibleNode", "eligibleBrowser", "excludedNode", "excludedBrowser", "observations", "candidates", "accepted", "replayed", "refactorSurvived", "regressionsDetected"];
-/** Schema 2 adds a mutation stage after regression: bounded logic mutants per accepted callable, each verified alone. */
-export const PILOT_SCHEMA_VERSION = 2;
+/**
+ * Schema 2 adds a mutation stage after regression: bounded logic mutants per accepted callable, each verified alone.
+ * Schema 3 adds declared external calls: the pending search workflow, argument mutants of declared calls, and the
+ * accepted cases that depend on a declaration.
+ */
+export const PILOT_SCHEMA_VERSION = 3;
 export const MUTANT_LIMIT = 12;
-export const MUTANT_KINDS = ["comparison", "logical", "branch", "string", "number"];
+export const MUTANT_KINDS = ["comparison", "logical", "branch", "string", "number", "argument"];
 export const MISMATCH_CODES = ["OUTPUT_MISMATCH", "TRACE_MISMATCH", "EFFECT_TRACE_MISMATCH"];
 export const stagesFor = schemaVersion => schemaVersion >= 2 ? [...STAGES, "mutation"] : STAGES;
-export const countKeysFor = schemaVersion => schemaVersion >= 2 ? [...COUNT_KEYS, "mutantsApplied", "mutantsDetected"] : COUNT_KEYS;
+export const countKeysFor = schemaVersion => [...COUNT_KEYS, ...(schemaVersion >= 2 ? ["mutantsApplied", "mutantsDetected"] : []), ...(schemaVersion >= 3 ? ["passThrough"] : [])];
+export const workflowsFor = (pin, schemaVersion) => pin.workflows.filter(id => schemaVersion >= 3 || id !== "pending-user-search");
 export const sha256 = value => createHash("sha256").update(value).digest("hex");
 
 /** Read the public CLI output, checking its summary against actual finding rows. */
@@ -41,7 +46,7 @@ const time = (value, label) => { text(value, label); assert.ok(Number.isFinite(D
 /** Validate evidence relationships, never infer capture success from a runner's exit 0. */
 export function validatePilotReport(report, { requireBoth = true } = {}) {
   object(report, "report");
-  assert.ok([1, PILOT_SCHEMA_VERSION].includes(report.schemaVersion), "unsupported pilot schema");
+  assert.ok([1, 2, PILOT_SCHEMA_VERSION].includes(report.schemaVersion), "unsupported pilot schema");
   const stages = stagesFor(report.schemaVersion), countKeys = countKeysFor(report.schemaVersion);
   assert.ok(["baseline", "final"].includes(report.phase), "invalid phase");
   time(report.generatedAt, "generatedAt");
@@ -126,11 +131,11 @@ export function validatePilotReport(report, { requireBoth = true } = {}) {
     assert.ok(Array.isArray(pilot.workflows), "missing workflow observations");
     const workflowIds = new Set();
     for (const workflow of pilot.workflows) {
-      assert.ok(pin.workflows.includes(workflow.id) && !workflowIds.has(workflow.id), "unknown or duplicate workflow");
+      assert.ok(workflowsFor(pin, report.schemaVersion).includes(workflow.id) && !workflowIds.has(workflow.id), "unknown or duplicate workflow");
       workflowIds.add(workflow.id); assert.equal(workflow.status, "passed", "only completed workflow observations may be listed");
       text(workflow.assertion, "workflow assertion");
     }
-    if (pilot.stages.workload.status === "passed") assert.deepEqual([...workflowIds].sort(), [...pin.workflows].sort(), "incomplete application workflow");
+    if (pilot.stages.workload.status === "passed") assert.deepEqual([...workflowIds].sort(), workflowsFor(pin, report.schemaVersion).sort(), "incomplete application workflow");
     if (pilot.stages.record.status !== "passed") {
       for (const key of ["observations", "candidates"]) assert.ok(pilot.counts[key] === null || pilot.counts[key] === 0, "failed capture claimed observations");
     }
@@ -142,6 +147,7 @@ export function validatePilotReport(report, { requireBoth = true } = {}) {
     if (pilot.counts.replayed !== null) assert.ok(pilot.counts.replayed <= (pilot.counts.accepted ?? 0), "replayed more than accepted");
     if (pilot.counts.refactorSurvived !== null) assert.ok(pilot.counts.refactorSurvived <= (pilot.counts.replayed ?? 0), "refactor count exceeds replay");
     if (report.schemaVersion >= 2) validateMutation(pilot, commands);
+    if (report.schemaVersion >= 3) validateExternals(pilot, pin);
     if (pilot.status === "passed") {
       assert.equal(pilot.blocker, null, "passing pilot has blocker");
       for (const stage of stages) assert.equal(pilot.stages[stage].status, "passed", `passing pilot did not complete ${stage}`);
@@ -159,6 +165,36 @@ export function validatePilotReport(report, { requireBoth = true } = {}) {
   }
   if (requireBoth) assert.deepEqual([...ids].sort(), PILOTS.map(pilot => pilot.id).sort(), "both public pilots are required");
   return report;
+}
+
+/**
+ * Declared-call evidence: each accepted case that depends on a declaration, with
+ * whether it was recorded mid-navigation and whether it only restates a recorded
+ * result. A passing pilot with declarations needs a pending case: an idle one
+ * cannot show that pending-state logic is protected.
+ */
+function validateExternals(pilot, pin) {
+  if (pilot.stages.review.status !== "passed") {
+    assert.equal(pilot.externals, null, "unreviewed pilot claimed declared-call cases");
+    assert.equal(pilot.counts.passThrough, null, "unreviewed pilot claimed pass-through cases");
+    return;
+  }
+  object(pilot.externals, "externals");
+  assert.deepEqual(pilot.externals.declared, pin.external ?? [], "declarations must be the pinned ones");
+  assert.ok(Array.isArray(pilot.externals.cases) && pilot.externals.cases.length <= pilot.counts.accepted, "invalid declared-call cases");
+  const ids = new Set();
+  for (const entry of pilot.externals.cases) {
+    object(entry, "declared-call case"); text(entry.callable, "declared-call callable"); text(entry.caseId, "declared-call case id");
+    assert.ok(!ids.has(entry.caseId), "duplicate declared-call case"); ids.add(entry.caseId);
+    assert.ok(["node", "browser"].includes(entry.environment), "invalid declared-call environment");
+    assert.ok(Array.isArray(entry.operations) && entry.operations.length > 0 && entry.operations.every(operation => pilot.externals.declared.some(declaration => operation === `external:${declaration}` || operation.startsWith(`external:${declaration}.`))), "undeclared operation");
+    for (const key of ["pending", "passThrough"]) assert.equal(typeof entry[key], "boolean", `${key} must be boolean`);
+  }
+  assert.equal(pilot.counts.passThrough, pilot.externals.cases.filter(entry => entry.passThrough).length, "pass-through count disagrees with cases");
+  if (pilot.status === "passed" && pin.external) assert.ok(pilot.externals.cases.some(entry => entry.pending), "no accepted case was recorded during a navigation");
+  for (const entry of pilot.mutation?.callables ?? []) for (const mutant of entry.mutants) {
+    if (mutant.kind === "argument") assert.ok(!mutant.detected || mutant.codes.includes("TRACE_MISMATCH"), "a changed declared-call argument must fail as a trace mismatch");
+  }
 }
 
 /**

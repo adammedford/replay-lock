@@ -20,6 +20,7 @@ function excerpt(value: DevValue | undefined): string {
     case "bytes": return `${value.type}(${quoted(value.value)})`;
     case "array": return `Array(${value.items.length})`;
     case "record": return bounded(`Object(${value.entries.map(entry => quoted(entry.key)).join(", ")})`, EXCERPT_LIMIT);
+    case "formData": return bounded(`FormData(${value.entries.map(entry => quoted(entry.name)).join(", ")})`, EXCERPT_LIMIT);
     case "error": return bounded(`${value.name}(${quoted(value.message)})`, EXCERPT_LIMIT);
     case "adapted": return bounded(`Adapter(${quoted(value.adapterId)}, version ${value.version})`, EXCERPT_LIMIT);
   }
@@ -61,6 +62,14 @@ function first(expected: DevValue | undefined, actual: DevValue | undefined, pat
     return;
   }
   if (expected.kind === "record" && actual.kind === "record") return fields(expected.entries, actual.entries, path, leaf, tolerate);
+  if (expected.kind === "formData" && actual.kind === "formData" && expected.entries.length === actual.entries.length) {
+    for (const [index, entry] of expected.entries.entries()) {
+      const other = actual.entries[index]!;
+      const difference = scalar(`${path}.entries[${index}].name`, entry.name, other.name) ?? scalar(`${path}.entries[${index}].value`, entry.value, other.value);
+      if (difference) return difference;
+    }
+    return;
+  }
   if (expected.kind === "error" && actual.kind === "error") return scalar(`${path}.name`, expected.name, actual.name) ?? scalar(`${path}.message`, expected.message, actual.message) ?? fields(expected.fields, actual.fields, path, leaf, tolerate);
   if (expected.kind === "adapted" && actual.kind === "adapted") return scalar(`${path}.adapterId`, expected.adapterId, actual.adapterId) ?? scalar(`${path}.version`, expected.version, actual.version) ?? first(expected.payload, actual.payload, `${path}.payload`, leaf, exactly);
   if (expected.kind === "bytes" && actual.kind === "bytes" && expected.type !== actual.type) return scalar(`${path}.type`, expected.type, actual.type);

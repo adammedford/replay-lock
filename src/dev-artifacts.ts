@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { stdin, stdout } from "node:process";
 import { types } from "node:util";
 import type { DevBlock, DevCandidate, DevCase, DevEnvironment, DevLocator, DevObservation, DevRetentionPolicy, DevRuntimeProfile, DevValue, TraceEvent } from "./dev-contract.js";
+import { devExternalDeclaration } from "./dev-contract.js";
 import type { DevRetentionSnapshot } from "./dev-retention.js";
 import { assertDevSafe, validateDevValue } from "./dev-values.js";
 import { atomicWrite, formatLeafPath, numberLeafPaths, numberLeafValue } from "./model.js";
@@ -60,7 +61,7 @@ function traceEvents(value: unknown): TraceEvent[] {
     const id = event.id as number;
     if (event.kind === "call") {
       record(event, ["kind", "id", "operation", "arguments"]);
-      if (typeof event.operation !== "string" || !operations.has(event.operation) || id !== previousId + 1) fail();
+      if (typeof event.operation !== "string" || !(operations.has(event.operation) || devExternalDeclaration(event.operation)) || id !== previousId + 1) fail();
       const args = valueNode(event.arguments);
       if (args.kind !== "array") fail();
       previousId = id;
@@ -171,6 +172,26 @@ function parseDevTolerance(input: unknown, completionValue: unknown): DevCase["c
 
 export function createDevCallableId(input: Pick<DevCase, "locator" | "environment">): string {
   return createHash("sha256").update(devArtifactJson({ locator: input.locator, environment: input.environment })).digest("hex");
+}
+
+/** The configured declarations a case's trace depends on. */
+export function devCaseExternals(input: Pick<DevCase, "trace">): string[] {
+  return [...new Set(input.trace.flatMap((event) => (event.kind === "call" && devExternalDeclaration(event.operation)) || []))].sort();
+}
+
+/**
+ * The declared operation whose recorded result this case merely returns, if
+ * any. Such a case restates its recording: it protects the call's arguments
+ * and little else.
+ */
+export function devPassThrough(input: Pick<DevCase, "trace" | "completion">): string | undefined {
+  const calls = new Map<number, string>();
+  const completion = JSON.stringify(input.completion.value);
+  for (const event of input.trace) {
+    if (event.kind === "call") { if (devExternalDeclaration(event.operation)) calls.set(event.id, event.operation); }
+    else if (calls.has(event.id) && event.kind === input.completion.kind && JSON.stringify(event.value) === completion) return calls.get(event.id);
+  }
+  return undefined;
 }
 
 /** Presentation/admission identity only: exact case identities retain every recorded trace value. */
@@ -377,6 +398,7 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
   const answers = decisions ?? terminal![Symbol.asyncIterator]();
   const next = async (prompt: string) => { stdout.write(prompt); const answer = await answers.next(); return answer.done ? "" : answer.value; };
   const batch = new Set<string>();
+  let passThroughs = 0;
   let previousGroup: string | undefined;
   try {
     for (const candidate of candidates) {
@@ -391,6 +413,8 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
         previousGroup = group;
       }
       console.log(`Target: ${candidate.locator.module}#${candidate.locator.namePath.join(".")} (${candidate.environment})\n${devArtifactJson(candidate)}`);
+      const passThrough = devPassThrough(candidate);
+      if (passThrough) { passThroughs++; console.log(`Pass-through: the completion equals the recorded result of ${passThrough}`); }
       if (existing) console.log(`Replacement diff:\n${devArtifactJson(existing).split("\n").map((line) => `- ${line}`).join("\n")}\n${devArtifactJson(toDevCase(candidate)).split("\n").map((line) => `+ ${line}`).join("\n")}`);
       const decision = batch.has(candidate.locator.module) && !existing ? "accept" : parseReviewDecision(await next("[a]ccept, [r]eject, [s]kip, [af] accept file, [t] numeric tolerance? "));
       if (!decision) { console.error(`No review decision recorded; retained ${candidate.caseId}`); return 2; }
@@ -409,6 +433,7 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
       console.log(`Accepted ${candidate.caseId}${artifact.comparison === "exact" ? "" : ` (tolerance ${artifact.comparison.leaves.map((leaf) => `${formatLeafPath(leaf.path)} +/-${leaf.epsilon}`).join(", ")})`}`);
       if (decision === "accept-remaining-in-file") batch.add(candidate.locator.module);
     }
+    if (candidates.some((candidate) => devCaseExternals(candidate).length)) console.log(`Pass-through share: ${passThroughs} of ${candidates.length} candidate(s)`);
   } finally { terminal?.close(); }
   return 0;
 }

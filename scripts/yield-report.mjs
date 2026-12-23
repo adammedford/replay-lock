@@ -12,17 +12,20 @@ import { blockerReport, formatBlockersMarkdown, formatBlockersText } from './yie
 
 const args = process.argv.slice(2);
 const value = name => { const index = args.indexOf(name); return index >= 0 ? args[index + 1] : undefined; };
-const valued = ['--root', '--markdown', '--top'];
+const valued = ['--root', '--markdown', '--top', '--external'];
 const unknown = args.filter((arg, index) => ![...valued, '--json', '--defaults', '--blockers'].includes(arg) && !valued.includes(args[index - 1]));
 const top = Number(value('--top') ?? 15);
 if (unknown.length || !Number.isSafeInteger(top) || top < 1 || (value('--markdown') && !args.includes('--blockers'))) {
-  console.error('Usage: npm run yield:dev -- [--root <project>] [--json] [--defaults] [--blockers [--top <n>] [--markdown <file>]]');
+  console.error('Usage: npm run yield:dev -- [--root <project>] [--external <specifier>#<export>]... [--json] [--defaults] [--blockers [--top <n>] [--markdown <file>]]');
   process.exit(2);
 }
 const root = path.resolve(value('--root') ?? process.cwd());
 // --defaults skips the project's Vite and ReplayLock configuration, for
 // projects whose configuration cannot load outside their own toolchain.
-const { options } = args.includes('--defaults') ? { options: resolveDevOptions() } : await loadDevConfiguration(root);
+const { options: configured } = args.includes('--defaults') ? { options: resolveDevOptions() } : await loadDevConfiguration(root);
+// Report-only: measures what declaring these calls would unlock, without configuring them.
+const external = args.flatMap((arg, index) => arg === '--external' ? [args[index + 1]] : []);
+const options = external.length ? { ...configured, effects: { ...configured.effects, external: resolveDevOptions({ effects: { external: [...configured.effects.external ?? [], ...external] } }).effects.external } } : configured;
 const locator = item => `${item.module}#${item.namePath.join('.')}`;
 const environments = [];
 for (const environment of ['node', 'browser']) {

@@ -18,7 +18,7 @@ const fixtures = path.join(repository, "test/fixtures/yield");
 const expectations = JSON.parse(readFileSync(path.join(fixtures, "expectations.json"), "utf8"));
 const runtimeImport = new URL("../../dist/dev-runtime.js", import.meta.url).href;
 // A Vite host supplies its environments' development conditions.
-const options = { ...resolveDevOptions(), resolveConditions: developmentConditions({ environments: { ssr: { resolve: { conditions: defaultServerConditions } }, client: { resolve: { conditions: defaultClientConditions } } } }) };
+const options = { ...resolveDevOptions({ effects: { external: expectations.external } }), resolveConditions: developmentConditions({ environments: { ssr: { resolve: { conditions: defaultServerConditions } }, client: { resolve: { conditions: defaultClientConditions } } } }) };
 const realms = ["node", "browser"];
 const locator = (value) => `${value.module}#${value.namePath.join(".")}`;
 
@@ -85,20 +85,25 @@ async function replaySamples(t, name, section) {
     const [module, callable] = sampled.split("#");
     if (!modules.has(module)) {
       const id = path.join(root, module);
-      const transformed = transformDevSource({ root, id, code: readFileSync(id, "utf8"), environment: "node", generation: "yield", options, runtimeImport, replay: true });
-      const compiled = ts.transpileModule(transformed.code, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } });
-      const file = path.join(root, ".output", `module-${outputs++}.mjs`);
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, compiled.outputText);
-      modules.set(module, { exports: await import(pathToFileURL(file).href), targets: transformed.targets });
+      // Replay modules hold stubs for declared externals, so live calls need the recording transform.
+      const load = async (replay) => {
+        const transformed = transformDevSource({ root, id, code: readFileSync(id, "utf8"), environment: "node", generation: "yield", options, runtimeImport, replay });
+        const compiled = ts.transpileModule(transformed.code, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } });
+        const file = path.join(root, ".output", `module-${outputs++}.mjs`);
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, compiled.outputText);
+        return { exports: await import(pathToFileURL(file).href), targets: transformed.targets };
+      };
+      const [recording, replaying] = [await load(false), await load(true)];
+      modules.set(module, { live: recording.exports, exports: replaying.exports, targets: replaying.targets });
     }
-    const { exports, targets } = modules.get(module);
+    const { live: recorded, exports, targets } = modules.get(module);
     const target = targets.find((item) => locator(item.locator) === sampled);
     assert.ok(target, `${sampled} was not transformed as a target`);
     for (const args of calls) {
       const observations = [], blocks = [];
       configureDevRuntime({ onObservation: (value) => observations.push(value), onBlock: (value) => blocks.push(value) });
-      const live = await completion(() => exports[callable](...structuredClone(args)));
+      const live = await completion(() => recorded[callable](...structuredClone(args)));
       configureDevRuntime(undefined);
       assert.deepEqual(blocks, [], `${sampled} blocked ${JSON.stringify(args)}`);
       const observation = observations.find((item) => locator(item.locator) === sampled);

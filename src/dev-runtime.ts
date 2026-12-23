@@ -2,6 +2,7 @@ import type {
   DevCodecOptions, DevCompletion, DevEnvironment, DevMetadata, DevObservation,
   DevRuntimeConfiguration, DevRuntimeProfile, DevValue, TraceEvent,
 } from "./dev-contract.js";
+import { devExternalDeclaration } from "./dev-contract.js";
 import { decodeDevValue, DEV_VALUE_LIMITS, devValueError, encodeDevValue, validateDevAdapters, validateDevValue } from "./dev-values.js";
 import { intrinsicsIntact, intrinsicsIntactThisTurn } from "./dev-intrinsics.js";
 
@@ -46,6 +47,8 @@ interface State {
   frames: WeakMap<RuntimeFrame, Capture | Replay>;
   pending: Set<Capture>;
   waiters: Set<() => void>;
+  /** The first declared external touched outside an intercepted call; application code may have caught the throw. */
+  externalTouch?: string | undefined;
 }
 const realmKey = Symbol.for("replaylock.dev.runtime.v2");
 const realm = globalThis as typeof globalThis & { [realmKey]?: State };
@@ -58,6 +61,7 @@ const operations = new Set([
   "Math.random", "crypto.randomUUID", "Date.now", "Date", "new Date", "performance.now",
   ...asyncOperations, "fs.readFileSync", "process.env", "import.meta.env",
 ]);
+const supported = (operation: string): boolean => operations.has(operation) || devExternalDeclaration(operation) !== undefined;
 const MAX_EVENTS = 10_000;
 const MAX_PENDING = 1_000;
 const MAX_OBSERVATION_BYTES = DEV_VALUE_LIMITS.bytes;
@@ -299,21 +303,35 @@ function effectArguments(frame: Capture | Replay, operation: string, input: read
   return encoded;
 }
 
-export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string, args: readonly unknown[], invoke: () => T): T {
+/**
+ * `awaited` is set by analysis for a declared call whose settled value is what
+ * the code observes. Built-in operations have a fixed synchrony instead.
+ */
+export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string, args: readonly unknown[], native: () => T, awaited = false): T {
   const context = frame && state.frames.get(frame);
+  const external = devExternalDeclaration(operation) !== undefined;
+  const asynchronous = external ? awaited : asyncOperations.has(operation);
+  // A declared call's result stands for everything it does, so project code it
+  // runs is not part of this invocation's trace.
+  const invoke = external && context?.mode !== "replay" ? () => withDevContext(undefined, native) : native;
   if (!context || state.suspended) return invoke();
-  if (context.mode === "replay") return replayEffect(context, operation, args) as T;
+  if (context.mode === "replay") return replayEffect(context, operation, args, asynchronous) as T;
   if (context.closed || context.blocked) return invoke();
-  if (!operations.has(operation)) { block(context, "UNSUPPORTED_EFFECT"); return invoke(); }
+  if (!supported(operation)) { block(context, "UNSUPPORTED_EFFECT"); return invoke(); }
+  let sealed: string | undefined;
   const projections = ancestors(context).map(frame => ({ frame, id: frame.nextId++ }));
   for (const { frame, id } of projections) guarded(frame, () => {
-    append(frame, { kind: "call", id, operation, arguments: effectArguments(frame, operation, args) });
+    const encodedArguments = effectArguments(frame, operation, args);
+    if (frame === context) sealed = json(encodedArguments);
+    append(frame, { kind: "call", id, operation, arguments: encodedArguments });
     frame.pending++;
   });
   const settle = (kind: "return" | "throw", value: unknown): void => {
     let encoded: DevValue | undefined, snapshot: Record<string, unknown> | undefined;
     // Serialize an effect value once; project the same sealed value into ancestors.
     if (!context.blocked) guarded(context, () => {
+      // The recorded result must be the call's whole influence on the caller.
+      if (external && json(effectArguments(context, operation, args)) !== sealed) throw devValueError("MUTATED_INPUT");
       if (kind === "return" && operation === "fetch") snapshot = responseSnapshot(value, context.configuration);
       else encoded = encodeDevValue(value, context.configuration);
     });
@@ -338,11 +356,11 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
   let promise = false;
   try { promise = nativePromise(result, context.configuration); } catch { block(context, "UNSUPPORTED_VALUE"); }
   if (promise) {
-    if (!asyncOperations.has(operation)) block(context, "UNSUPPORTED_EFFECT");
+    if (!asynchronous) block(context, "UNSUPPORTED_EFFECT");
     try { trackPromise(result as Promise<unknown>, value => settle("return", value), error => settle("throw", error)); }
     catch { block(context, "UNSUPPORTED_VALUE"); }
   } else {
-    if (asyncOperations.has(operation)) block(context, "UNSUPPORTED_EFFECT");
+    if (asynchronous && !external) block(context, "UNSUPPORTED_EFFECT");
     settle("return", result);
   }
   return result;
@@ -387,8 +405,8 @@ function pump(frame: Replay): void {
     } catch { pending.reject(latch(frame)); }
   }
 }
-function replayEffect(frame: Replay, operation: string, args: readonly unknown[]): unknown {
-  if (frame.mismatch || frame.closed || !operations.has(operation)) throw latch(frame);
+function replayEffect(frame: Replay, operation: string, args: readonly unknown[], asynchronous: boolean): unknown {
+  if (frame.mismatch || frame.closed || !supported(operation)) throw latch(frame);
   let encoded: DevValue;
   pump(frame);
   const call = frame.trace[frame.cursor];
@@ -408,7 +426,7 @@ function replayEffect(frame: Replay, operation: string, args: readonly unknown[]
     if (!handle) throw latch(frame);
     handle.used = true;
   }
-  if (asyncOperations.has(operation)) {
+  if (asynchronous) {
     const promise = new Promise((resolve, reject) => { frame.pending.set(call.id, { operation, resolve, reject }); });
     // A replay mismatch may reject an unawaited effect; suppress engine-owned noise.
     void promise.catch(() => {});
@@ -421,6 +439,26 @@ function replayEffect(frame: Replay, operation: string, args: readonly unknown[]
   const value = settlementValue(frame, event, operation);
   if (event.kind === "throw") throw value;
   return value;
+}
+
+/** Fails once for a touch recorded since the last check, whether or not its throw was caught. */
+function assertExternalsUntouched(): void {
+  const declaration = state.externalTouch;
+  state.externalTouch = undefined;
+  if (declaration !== undefined) throw externalTouched(declaration);
+}
+function externalTouched(declaration: string): Error {
+  return Object.assign(new Error(`EXTERNAL_OUTSIDE_CALL: ${declaration} was used outside a recorded call during replay`), { code: "EXTERNAL_OUTSIDE_CALL" });
+}
+/** Stands in for a declared external in replayed modules. It can be passed around, but any use of it throws. */
+export function devExternalStub(declaration: string): unknown {
+  const touch = (): never => { state.externalTouch ??= declaration; throw externalTouched(declaration); };
+  const traps = Object.fromEntries((Reflect.ownKeys(Reflect) as (string | symbol)[]).filter((key) => typeof key === "string").map((key) => [key, touch]));
+  return new Proxy(function external() { /* never runs */ }, traps);
+}
+/** A namespace import whose declared exports are stubs; its other exports are the module's own. */
+export function devExternalNamespace(namespace: object, stubs: Record<string, unknown>): unknown {
+  return new Proxy(namespace, { get: (target, key) => typeof key === "string" && Object.hasOwn(stubs, key) ? stubs[key] : Reflect.get(target, key) });
 }
 
 function validateTrace(trace: readonly TraceEvent[], options: DevCodecOptions): TraceEvent[] {
@@ -443,7 +481,7 @@ function validateTrace(trace: readonly TraceEvent[], options: DevCodecOptions): 
     let parsed: TraceEvent;
     if (kind === "call") {
       const operation = own(event, "operation");
-      if ((id as number) <= previousId || typeof operation !== "string" || !operations.has(operation) || keys.sort().join() !== "arguments,id,kind,operation") return invalid();
+      if ((id as number) <= previousId || typeof operation !== "string" || !supported(operation) || keys.sort().join() !== "arguments,id,kind,operation") return invalid();
       const args = validateDevValue(own(event, "arguments"));
       if (args.kind !== "array") return invalid();
       pending.add(id as number);
@@ -464,6 +502,7 @@ function validateTrace(trace: readonly TraceEvent[], options: DevCodecOptions): 
 /** The caller supplies an isolated module/realm; this never calls a native effect. */
 export async function replayDevTrace(trace: readonly TraceEvent[], invoke: (frame: RuntimeFrame) => unknown, codecOptions: DevCodecOptions = {}): Promise<unknown> {
   if (!intrinsicsIntact()) throw Object.assign(new Error("INTRINSIC_MODIFIED: a built-in the case relies on was replaced before replay"), { code: "INTRINSIC_MODIFIED" });
+  assertExternalsUntouched();
   const frame = {} as RuntimeFrame;
   const replay: Replay = {
     mode: "replay", frame, trace: validateTrace(trace, codecOptions), cursor: 0, options: codecOptions,
@@ -485,6 +524,7 @@ export async function replayDevTrace(trace: readonly TraceEvent[], invoke: (fram
     index: replay.cursor, reason: "missing", ...(replay.trace[replay.cursor] ? { expected: replay.trace[replay.cursor] } : {}),
   });
   replay.closed = true;
+  assertExternalsUntouched();
   if (replay.mismatch) throw replay.mismatch;
   if (didThrow) throw thrown;
   return result;

@@ -1,5 +1,6 @@
 import { createServer, loadConfigFromFile, type Alias, type ResolvedConfig } from "vite";
 import { findProjectConfiguration } from "./project-configuration.js";
+import { isDevExternalDeclaration } from "./dev-contract.js";
 import type { DevAdapter, DevEnvironment, DevOptions, DevRetentionPolicy, ResolvedDevOptions } from "./dev-contract.js";
 
 export function resolveDevRetention(input?: false | Partial<DevRetentionPolicy>): false | DevRetentionPolicy {
@@ -57,6 +58,8 @@ export function resolveDevOptions(input: DevOptions = {}): ResolvedDevOptions {
     if (typeof value !== "boolean") throw new Error("INVALID_POLICY: effect switches must be boolean");
     return value;
   }
+  const external = strings(effects.external, []);
+  if (external.some(item => !isDevExternalDeclaration(item))) throw new Error("INVALID_POLICY: effects.external entries must be \"<specifier>#<export>\"");
   return {
     ...(replay ? { replay: { environment: { ...environment } } } : {}),
     capture: {
@@ -69,6 +72,7 @@ export function resolveDevOptions(input: DevOptions = {}): ResolvedDevOptions {
       randomness: flag(effects.randomness), time: flag(effects.time),
       fetch: flag(effects.fetch), filesystem: flag(effects.filesystem),
       environment: strings(effects.environment, []),
+      ...(external.length ? { external } : {}),
     },
   };
 }

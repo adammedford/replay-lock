@@ -1,5 +1,26 @@
 /** Portable contracts for development capture. This module has no Node imports. */
 export const DEV_SCHEMA_VERSION = 2 as const;
+const EXTERNAL_PREFIX = "external:";
+const identifierSource = "[\\p{ID_Start}$_][\\p{ID_Continue}$]*";
+const externalName = new RegExp(`^${identifierSource}$`, "u");
+// A specifier may itself start with `#` (a subpath import), so the export is
+// what follows the last one.
+const externalDeclaration = new RegExp(`^[^\\s\\p{Cc}]+#${identifierSource}$`, "u");
+const externalOperation = new RegExp(`^${EXTERNAL_PREFIX}([^\\s\\p{Cc}]+#${identifierSource})(?:\\.${identifierSource})*$`, "u");
+export function isDevExternalDeclaration(value: unknown): value is string { return typeof value === "string" && value.length <= 256 && externalDeclaration.test(value); }
+export function parseDevExternal(declaration: string): { specifier: string; name: string } {
+  const split = declaration.lastIndexOf("#");
+  return { specifier: declaration.slice(0, split), name: declaration.slice(split + 1) };
+}
+/** The trace operation of a declared call; members follow the declared export. */
+export function devExternalOperation(declaration: string, members: readonly string[]): string | undefined {
+  const operation = `${EXTERNAL_PREFIX}${[declaration, ...members].join(".")}`;
+  return members.every((member) => externalName.test(member)) && operation.length <= 512 ? operation : undefined;
+}
+/** The declaration a traced operation belongs to, or undefined for a built-in operation. */
+export function devExternalDeclaration(operation: string): string | undefined {
+  return operation.length <= 512 ? externalOperation.exec(operation)?.[1] : undefined;
+}
 export type DevEnvironment = "node" | "browser";
 export interface DevLocator {
   module: string;
@@ -8,7 +29,9 @@ export interface DevLocator {
 }
 export interface DevOptions {
   capture?: { mode?: "automatic" | "annotated"; include?: string[]; exclude?: string[]; retention?: false | Partial<DevRetentionPolicy> };
-  effects?: { randomness?: boolean; time?: boolean; fetch?: boolean; filesystem?: boolean; environment?: string[] };
+  effects?: { randomness?: boolean; time?: boolean; fetch?: boolean; filesystem?: boolean; environment?: string[];
+    /** Calls recorded as inputs and never run by replay: `<specifier>#<export>`. */
+    external?: string[] };
   /** Explicit synthetic values used only while verifying module initialization. */
   replay?: { environment?: Record<string, string> };
 }
@@ -19,7 +42,7 @@ export interface ResolvedDevOptions {
   /** Package export/import conditions of the host's environments; without them, unknown conditions fail closed. */
   resolveConditions?: Record<DevEnvironment, string[]>;
   capture: { mode: "automatic" | "annotated"; include: string[]; exclude: string[]; retention?: false | DevRetentionPolicy };
-  effects: { randomness: boolean; time: boolean; fetch: boolean; filesystem: boolean; environment: string[] };
+  effects: { randomness: boolean; time: boolean; fetch: boolean; filesystem: boolean; environment: string[]; external?: string[] };
   replay?: { environment: Record<string, string> };
 }
 export type DevValue =
@@ -31,6 +54,8 @@ export type DevValue =
   | { kind: "record"; entries: { key: string; value: DevValue }[] }
   | { kind: "date"; value: string }
   | { kind: "bytes"; type: "ArrayBuffer" | "Uint8Array" | "Buffer"; value: string }
+  /** Ordered, and names may repeat. Only text entries are supported. */
+  | { kind: "formData"; entries: { name: string; value: string }[] }
   | { kind: "error"; name: string; message: string; fields: { key: string; value: DevValue }[] }
   | { kind: "adapted"; adapterId: string; version: number; payload: DevValue };
 export interface DevCompletion { kind: "return" | "throw"; value: DevValue }

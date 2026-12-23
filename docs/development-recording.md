@@ -120,9 +120,42 @@ Browser missing-key diagnostics instrument project modules, not optimized or ext
 
 Fetch requests with bodies, abort signals, `Request`/`URL` objects, unsupported headers, opaque responses, stream readers, or writes remain unsupported. Callback-based filesystem APIs and arbitrary scheduling are excluded. Replay does not fall back to real I/O when the trace fails to match. Disabling an effect family makes dependent callables ineligible rather than silently recording an uncontrolled read.
 
+## Declared external calls
+
+A function that calls framework or project code ReplayLock cannot analyze is normally ineligible. Declare such a call to record its result as an input instead:
+
+```ts
+effects: {
+  external: ["react-router#useNavigation", "#app/utils/auth.server.ts#getUserId"],
+},
+```
+
+Each entry is `<specifier>#<export>`, split at the last `#`; use `default` for a default export. Nothing is declared by default. A specifier resolves from the project root as Vite resolves it, so a relative import of the same file matches too. A malformed entry fails with `INVALID_POLICY`.
+
+Declaring a call states that its result is its whole influence on the caller. ReplayLock records its arguments and its result or thrown error, and does not check what else it does. Replay never runs it: calls must match the recorded order and arguments exactly (`EFFECT_TRACE_MISMATCH` otherwise), and imports of declared bindings are replaced by stubs. A module is not loaded during replay if everything imported from it is declared.
+
+Direct calls (`useNavigation()`) and static member chains (`prisma.user.findFirst(...)`, with `prisma` declared) are supported. A call that returns a promise must be awaited, returned from an `async` function, or passed directly in a `Promise.all` array; its settled value is recorded. These uses are refused:
+
+| Use | Code |
+| --- | --- |
+| A function passed to a declared call, at any depth | `FUNCTION_VALUE` |
+| A declared binding used other than by calling it: aliased, returned, passed on, or read as data | `FUNCTION_VALUE` |
+| An optional call, spread arguments, or a computed member | `UNKNOWN_CALL` |
+| A declared call inside code ReplayLock does not instrument, such as a package | `UNINSTRUMENTED_EFFECT` |
+| A declared binding used while its module loads | `EFFECTFUL_INITIALIZATION` |
+| A call that changes its arguments (blocks the recording) | `MUTATED_INPUT` |
+| A result with methods, or another value the codec does not support (blocks the recording) | `UNSUPPORTED_VALUE` |
+| A promise that is not joined as described above (blocks the recording) | `UNSUPPORTED_EFFECT` |
+
+`verify` exits `2` with `EXTERNAL_UNDECLARED` when a case depends on a call the configuration no longer declares, and with `EXTERNAL_OUTSIDE_CALL` when replayed code uses a stub outside a recorded call, even if it catches the error.
+
+Review labels a case `Pass-through` when its completion equals one recorded declared result, and prints the share of such candidates. A pass-through case protects the arguments of its calls and little else, so prefer cases whose function computes something from what it read. To see what a declaration would make eligible before configuring it, run `npm run yield:dev -- --root <project> --external <specifier>#<export>` from a ReplayLock checkout.
+
 ## Values and privacy
 
-V2 adds `undefined`, Date values, byte buffers, and structured errors to bounded plain arrays/objects, primitives, and explicit Value Adapters. Browser adapter modules must be browser-compatible and import their class definitions through the same application graph. The same adapter definitions are loaded in the browser during verification. Node-only adapter code cannot be used for a browser case.
+V2 adds `undefined`, Date values, byte buffers, `FormData`, and structured errors to bounded plain arrays/objects, primitives, and explicit Value Adapters. Browser adapter modules must be browser-compatible and import their class definitions through the same application graph. The same adapter definitions are loaded in the browser during verification. Node-only adapter code cannot be used for a browser case.
+
+`FormData` keeps its entry order and repeated names. Only text entries are supported: a `File` entry's contents cannot be read synchronously, so it is refused with `UNSUPPORTED_VALUE`. Entry names and values pass the same privacy checks as object keys and strings, so a form with a `password` field is refused with `SENSITIVE_VALUE`.
 
 Adapters are trusted synchronous, deterministic, side-effect-free project code; registration does not override effect analysis. Runtime encoding rejects unsupported instances, accessors, cycles, and changed arguments. Node can detect and reject Proxies. Browsers provide no general Proxy detector, so the browser contract requires ordinary data objects and arrays: it cannot guarantee non-interference for arbitrary Proxy inputs.
 
@@ -153,7 +186,7 @@ npx playwright install chromium
 
 Node-only recording and replay do not need Chromium. On Linux CI, `npx playwright install --with-deps chromium` also installs its system dependencies. Browser replay uses Vite configuration and plugins while removing capture plugins and the project's ordinary test selection/setup.
 
-Exit `0` means success; `1` means behavior changed; `2` means policy, capture, schema, provider, or replay infrastructure failed. Useful additional diagnostics include `EFFECT_TRACE_MISMATCH`, `UNSUPPORTED_EFFECT`, `RUNTIME_PROFILE_MISMATCH`, `BROWSER_PROVIDER_MISSING`, `BROWSER_PROVIDER_FAILED`, `PENDING_LIMIT`, `INCOMPLETE_OBSERVATION`, `SESSION_PARTIAL`, and `INTRINSIC_MODIFIED`.
+Exit `0` means success; `1` means behavior changed; `2` means policy, capture, schema, provider, or replay infrastructure failed. Useful additional diagnostics include `EFFECT_TRACE_MISMATCH`, `UNSUPPORTED_EFFECT`, `RUNTIME_PROFILE_MISMATCH`, `BROWSER_PROVIDER_MISSING`, `BROWSER_PROVIDER_FAILED`, `PENDING_LIMIT`, `INCOMPLETE_OBSERVATION`, `SESSION_PARTIAL`, `EXTERNAL_UNDECLARED`, `EXTERNAL_OUTSIDE_CALL`, and `INTRINSIC_MODIFIED`.
 
 Captured functions run built-ins such as `JSON`, `Math`, and array and string methods natively, so recording and replay require the engine's own built-ins. If code replaces, adds to, or removes a property of a core built-in or prototype after the runtime loads, or a built-in it relies on is not native when it loads, recording skips the call with an `INTRINSIC_MODIFIED` block and replay fails with `INTRINSIC_MODIFIED` (exit `2`). Polyfills that replace existing built-ins therefore disable capture. Libraries may add members to namespace objects and constructors, such as reflect-metadata's `Reflect.defineMetadata`, once the runtime has loaded: analysis never relies on uncatalogued members. An added well-known symbol such as `Symbol.hasInstance` still counts, as does any prototype change. Traced effects such as `Math.random` and `Date.now` are exempt because every call is intercepted. The original annotated Vitest workflow (`replaylock()` and `replaylock record -- vitest run`) keeps its V1 behavior.
 

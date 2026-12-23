@@ -55,13 +55,14 @@ const FLIPPED_OPERATORS=new Map([['===','!=='],['!==','==='],['==','!='],['!=','
 /**
  * Bounded logic mutants of the selected callable, one change each, in syntax
  * tree order: a flipped comparison or logical operator, swapped conditional
- * branches, a changed string or numeric literal. Parameter defaults, property
+ * branches, a changed string or numeric literal, an argument added to a call of
+ * one of the `declared` external names. Parameter defaults, property
  * keys, module specifiers, type positions and nested named functions (separate
  * capture units) are left alone.
  * Returns an empty list for a callable without mutable logic, and undefined
  * when the locator names no function.
  */
-export function generateLogicMutants(source, locator, ts) {
+export function generateLogicMutants(source, locator, ts, declared=[]) {
   const {file,target}=findCallable(source,locator,ts);
   if(!target)return undefined;
   const mutants=[];
@@ -93,6 +94,8 @@ export function generateLogicMutants(source, locator, ts) {
       if(node.text)replace(node,'string',raw,`${raw.slice(0,-close)}_mutant${raw.slice(-close)}`);
     }else if(ts.isNumericLiteral(node)&&!propertyKey(node)){
       const raw=text(node);replace(node,'number',raw,`(${raw} + 1)`);
+    }else if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&declared.includes(node.expression.text)){
+      const raw=text(node);replace(node,'argument',raw,`${raw.slice(0,-1)}${node.arguments.length?', ':''}'_mutant')`);
     }
     ts.forEachChild(node,visit);
   }

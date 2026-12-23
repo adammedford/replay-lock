@@ -6,7 +6,7 @@ Parent spec: [declared-external-calls.md](../declared-external-calls.md). Parent
 |---|---|---|
 | [00: #105](00-measure-value.md) | Blockers report classifies constructs; pilot scores accepted cases against logic mutants | None |
 | [01: #106](01-analyzer-precision.md) | Analyzer precision fixes and a replay environment for module initialization | 00 |
-| [02: #107](02-declared-calls-browser-tracer.md) | Declared external calls end to end, proven on `useIsPending` in the browser realm | 01 |
+| [02: #107](02-declared-calls-browser-tracer.md) | Declared external calls end to end, proven on `useIsPending` in the browser realm | None |
 | [03: #108](03-node-tracer-profile-loader.md) | Destructured parameters, `Response` values and V2 trusted packages, proven on the profile loader | 02 |
 | [04: #109](04-auth-and-requests.md) | Request encoding, argument references and request body reads, proven on authenticated workflows | 03 |
 

@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import MagicString from "magic-string";
 import ts from "typescript";
 import { buildDevProject, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
+import { typescriptScriptKind } from "./typescript-script-kind.js";
 import type { DevEnvironment, ResolvedDevOptions, DevTransformOptions, DevTransformResult } from "./dev-contract.js";
 
 export { analyzeDevProject } from "./dev-analysis.js";
@@ -75,10 +76,13 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     diagnostics: project.analysis.diagnostics.filter((diagnostic) => diagnostic.locator?.module === (module ? path.relative(realpathSync.native(options.root), module.file).split(path.sep).join("/") : "")),
     sourceGraphDigest: project.analysis.sourceGraphDigest,
   };
-  if (!module || targets.length === 0) return { ...analysis, code: options.code, map: null };
+  // Recording leaves imports alone; replay must never reach a declared external,
+  // even from a module that has no targets.
+  const externals = options.replay && options.options.effects.external?.length ? externalImports(module?.sourceFile ?? ts.createSourceFile(file, options.code, ts.ScriptTarget.Latest, true, typescriptScriptKind(file)), (specifier) => project.externals(file, specifier)) : [];
+  if (!externals.length && (!module || targets.length === 0)) return { ...analysis, code: options.code, map: null };
   let prefix = "__replaylock_dev";
   while (options.code.includes(prefix)) prefix += "_";
-  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`;
+  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`, stub = `${prefix}_stub`, namespace = `${prefix}_namespace`;
   const byNode = new Map(targets.map((candidate) => [candidate.node, candidate]));
   const frames = new Map(targets.map((candidate, index) => [candidate, `${prefix}_frame${index}`]));
   let sequence = 0;
@@ -88,6 +92,11 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   // await expressions; no expression gets evaluated twice.
   const invocation = (node: ts.CallExpression | ts.NewExpression, candidate: DevFunction, operation?: DevOperation): string => {
     const callee = node.expression;
+    if (operation?.kind === "external" && options.replay) {
+      // Reading the callee would touch its stub, so only the fallback does.
+      const declared = (node.arguments ?? []).map((argument) => render(argument, candidate)).join(", ");
+      return `${effect}(${frames.get(candidate)}, ${JSON.stringify(operation.operation)}, [${declared}], () => (${callee.getText()})(), ${operation.asynchronous})`;
+    }
     const binding = `${prefix}_binding${sequence++}`;
     const args = `${prefix}_args${sequence++}`;
     let receiver = `[void 0, ${render(callee, candidate)}]`;
@@ -101,7 +110,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     const frame = frames.get(candidate)!;
     const traceArguments = operation?.kind === "response" ? `[${binding}[0]]` : args;
     const call = operation
-      ? `${effect}(${frame}, ${JSON.stringify(operation.operation)}, ${traceArguments}, () => ${native})`
+      ? `${effect}(${frame}, ${JSON.stringify(operation.operation)}, ${traceArguments}, () => ${native}${operation.kind === "external" && operation.asynchronous ? ", true" : ""})`
       : `${context}(${frame}, () => ${native})`;
     return `((${binding}, ${args}) => ${call})(${receiver}, [${argumentsText}])`;
   };
@@ -172,8 +181,13 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     }
     ts.forEachChild(node, replace);
   };
-  replace(module.sourceFile);
-  const importText = `import { observeDevCall as ${observe}, withDevContext as ${context}, devEffect as ${effect} } from ${JSON.stringify(options.runtimeImport ?? "replaylock/dev/runtime")};\n`;
+  if (module && targets.length) replace(module.sourceFile);
+  for (const [index, item] of externals.entries()) edits.overwrite(item.start, item.end, item.render({ stub, namespace, local: `${prefix}_external${index}` }));
+  const helpers = [
+    ...(targets.length ? [`observeDevCall as ${observe}`, `withDevContext as ${context}`, `devEffect as ${effect}`] : []),
+    ...(externals.length ? [`devExternalStub as ${stub}`, `devExternalNamespace as ${namespace}`] : []),
+  ];
+  const importText = `import { ${helpers.join(", ")} } from ${JSON.stringify(options.runtimeImport ?? "replaylock/dev/runtime")};\n`;
   // Preserve an executable script's shebang.
   if (options.code.startsWith("#!")) edits.appendLeft(options.code.indexOf("\n") + 1, importText);
   else edits.prepend(importText);
@@ -194,6 +208,89 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     }
   }
   return { ...analysis, code: edits.toString(), map: edits.generateMap({ source: options.id, includeContent: true, hires: true }) };
+}
+
+interface ExternalImport { start: number; end: number; render(names: { stub: string; namespace: string; local: string }): string }
+/**
+ * Statements that bind a declared external, each with a replacement on the same
+ * line: declared bindings become stubs, and the module is still imported only
+ * if the statement needs something else from it.
+ */
+function externalImports(source: ts.SourceFile, declared: (specifier: string) => ReadonlyMap<string, string>): ExternalImport[] {
+  const result: ExternalImport[] = [];
+  for (const statement of source.statements) {
+    if (!(ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const externals = declared(statement.moduleSpecifier.text);
+    if (!externals.size) continue;
+    const from = `from ${source.text.slice(statement.moduleSpecifier.getStart(), statement.end).replace(/;$/, "")};`;
+    const stubOf = (stub: string, name: string): string => `${stub}(${JSON.stringify(externals.get(name))})`;
+    const wrap = (names: { stub: string; namespace: string }, local: string): string =>
+      `${names.namespace}(${local}, { ${[...externals.keys()].map((name) => `${JSON.stringify(name)}: ${stubOf(names.stub, name)}`).join(", ")} })`;
+    const add = (render: ExternalImport["render"]): void => { result.push({ start: statement.getStart(), end: statement.end, render }); };
+    if (ts.isExportDeclaration(statement)) {
+      const clause = statement.exportClause;
+      if (statement.isTypeOnly) continue;
+      if (!clause) {
+        // An explicit export takes precedence over a star export of the same name.
+        const own = exportedNames(source);
+        const names = [...externals.keys()].filter((name) => name !== "default" && !own.has(name));
+        if (names.length) add(({ stub, local }) => [`export * ${from}`, ...names.map((name, index) => `const ${local}_${index} = ${stubOf(stub, name)}; export { ${local}_${index} as ${name} };`)].join(" "));
+      } else if (ts.isNamespaceExport(clause)) {
+        add((names) => `import * as ${names.local} ${from} const ${names.local}_0 = ${wrap(names, names.local)}; export { ${names.local}_0 as ${clause.name.getText()} };`);
+      } else {
+        const imported = (element: ts.ExportSpecifier): string => (element.propertyName ?? element.name).text;
+        const replaced = clause.elements.filter((element) => !element.isTypeOnly && externals.has(imported(element)));
+        const kept = clause.elements.filter((element) => !element.isTypeOnly && !replaced.includes(element));
+        if (replaced.length) add(({ stub, local }) => [
+          ...(kept.length ? [`export { ${kept.map((element) => element.getText()).join(", ")} } ${from}`] : []),
+          ...replaced.map((element, index) => `const ${local}_${index} = ${stubOf(stub, imported(element))}; export { ${local}_${index} as ${element.name.getText()} };`),
+        ].join(" "));
+      }
+      continue;
+    }
+    const clause = statement.importClause;
+    if (!clause || clause.isTypeOnly) continue;
+    const named = clause.namedBindings;
+    const imported = (element: ts.ImportSpecifier): string => (element.propertyName ?? element.name).text;
+    const elements = named && ts.isNamedImports(named) ? named.elements.filter((element) => !element.isTypeOnly) : [];
+    const replaced = elements.filter((element) => externals.has(imported(element)));
+    const kept = elements.filter((element) => !replaced.includes(element));
+    const defaultStub = clause.name && externals.has("default") ? clause.name.text : undefined;
+    const star = named && ts.isNamespaceImport(named) ? named.name.text : undefined;
+    if (!replaced.length && !defaultStub && !star) continue;
+    // Types are erased, so type-only specifiers are dropped rather than kept.
+    add((names) => {
+      const own = [
+        ...(clause.name && !defaultStub ? [clause.name.text] : []),
+        ...(star ? [`* as ${names.local}`] : []),
+        ...(kept.length ? [`{ ${kept.map((element) => element.getText()).join(", ")} }`] : []),
+      ];
+      return [
+        ...(own.length ? [`import ${own.join(", ")} ${from}`] : []),
+        ...(defaultStub ? [`const ${defaultStub} = ${stubOf(names.stub, "default")};`] : []),
+        ...replaced.map((element) => `const ${element.name.text} = ${stubOf(names.stub, imported(element))};`),
+        ...(star ? [`const ${star} = ${wrap(names, names.local)};`] : []),
+      ].join(" ");
+    });
+  }
+  return result;
+}
+/** Names the module exports explicitly, other than through `export *`. */
+function exportedNames(source: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const collect = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) names.add(name.text);
+    else for (const element of name.elements) if (!ts.isOmittedExpression(element)) collect(element.name);
+  };
+  for (const statement of source.statements) {
+    if (ts.isExportDeclaration(statement)) {
+      if (statement.exportClause) for (const element of ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : [statement.exportClause]) names.add(element.name.text);
+    } else if (ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) collect(declaration.name);
+      else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) names.add(statement.name.text);
+    }
+  }
+  return names;
 }
 
 function hasAsync(node: ts.Node): boolean {

@@ -51,6 +51,17 @@ const errorFactories: Record<string, (message: string) => Error> = {
 function bufferType(): { prototype: object; from(value: Uint8Array): Uint8Array } | undefined {
   return (globalThis as typeof globalThis & { Buffer?: { prototype: object; from(value: Uint8Array): Uint8Array } }).Buffer;
 }
+/**
+ * The engine's own FormData, taken before application code can replace it. A
+ * polyfilled or patched one is unsupported: reading it would run that code.
+ */
+const NativeFormData = (globalThis as { FormData?: typeof FormData }).FormData;
+const formDataMethods = NativeFormData ? (Reflect.ownKeys(NativeFormData.prototype).map((key) => [key, Object.getOwnPropertyDescriptor(NativeFormData.prototype, key)!.value as unknown] as const)) : [];
+const formDataEntries = NativeFormData?.prototype.entries;
+function formDataIntact(): boolean {
+  return Reflect.ownKeys(NativeFormData!.prototype).length === formDataMethods.length
+    && formDataMethods.every(([key, method]) => Object.getOwnPropertyDescriptor(NativeFormData!.prototype, key)?.value === method);
+}
 function data(value: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
   if (!descriptor || !("value" in descriptor)) fail();
@@ -180,6 +191,20 @@ function encode(value: unknown, options: DevCodecOptions): DevValue {
       const encoded = base64(bytes); charge(encoded);
       return { kind: "bytes", type, value: encoded };
     }
+    if (NativeFormData && prototype === NativeFormData.prototype) {
+      // Node may keep its internal state under symbols; a string key is an application override.
+      if (!formDataIntact() || Reflect.ownKeys(value).some((key) => typeof key === "string")) fail();
+      const entries: { name: string; value: string }[] = [];
+      for (const [name, item] of formDataEntries!.call(value as FormData)) {
+        if (++nodes > DEV_VALUE_LIMITS.nodes) fail("OVERSIZED_OBSERVATION");
+        // A File's contents can only be read asynchronously.
+        if (typeof item !== "string") fail();
+        safeKey(name); safeString(item);
+        charge(JSON.stringify(name)); charge(JSON.stringify(item));
+        entries.push({ name, value: item });
+      }
+      return { kind: "formData", entries };
+    }
     const errorName = prototype && errorTypes.get(prototype);
     if (errorName) {
       const message = Object.hasOwn(value, "message") ? data(value, "message") : "";
@@ -266,6 +291,12 @@ function validate(value: unknown): DevValue {
       }
       case "array": return { kind, items: dense(object(input, ["kind", "items"]).items).map(v => visit(v, depth + 1, allowAdapter)) };
       case "record": return { kind, entries: fields(object(input, ["kind", "entries"]).entries) };
+      case "formData": return { kind, entries: dense(object(input, ["kind", "entries"]).entries).map((entry) => {
+        if (++nodes > DEV_VALUE_LIMITS.nodes) fail("OVERSIZED_OBSERVATION");
+        const node = object(entry, ["name", "value"]), name = string(node.name);
+        safeKey(name);
+        return { name, value: string(node.value) };
+      }) };
       case "error": {
         const node = object(input, ["kind", "name", "message", "fields"]), name = string(node.name);
         if (!Object.hasOwn(errorFactories, name)) fail();
@@ -307,6 +338,13 @@ function decode(value: unknown, options: DevCodecOptions): unknown {
       }
       case "array": return node.items.map(visit);
       case "record": return Object.fromEntries(node.entries.map(e => [e.key, visit(e.value)]));
+      case "formData": {
+        if (!NativeFormData) fail("RUNTIME_PROFILE_MISMATCH");
+        if (!formDataIntact()) fail();
+        const form = new NativeFormData();
+        for (const entry of node.entries) form.append(entry.name, entry.value);
+        return form;
+      }
       case "error": {
         const error = errorFactories[node.name]!(node.message);
         for (const field of node.fields) Object.defineProperty(error, field.key, { value: visit(field.value), writable: true, configurable: true, enumerable: field.key !== "cause" && field.key !== "errors" });
