@@ -117,6 +117,17 @@ test('a declared binding re-exported by a project module replays through its stu
   assert.equal(result.status, 0, result.output);
 });
 
+test('a project export that shadows a star re-export is the project\'s own code, not the declared one', { timeout: 60000 }, async t => {
+  const root = await fixture(t, hooks);
+  for (const own of ['export function useStatus(name) { return { name, state: "busy" }; }', 'const local = (name) => ({ name, state: "busy" }); export { local as useStatus };']) {
+    await put(root, 'src/barrel.js', `export * from 'hooks';\n${own}`);
+    const source = label.replace("'hooks'", "'./barrel.js'");
+    await put(root, 'src/target.js', source);
+    const transformed = transformDevSource({ root, id: path.join(root, 'src/target.js'), code: source, environment: 'node', generation: 'test', options: resolveDevOptions({ effects: { external: EXTERNAL } }), runtimeImport });
+    assert.doesNotMatch(transformed.code, /external:hooks#useStatus/, own);
+  }
+});
+
 test('a synchronous throw from a joined call replays before later calls run', { timeout: 60000 }, async t => {
   const root = await fixture(t, hooks);
   const { observation, blocks } = await record(root, `import { find, refuse } from 'hooks';\nexport async function target(id) { try { return await Promise.all([refuse(), find(id)]); } catch (error) { return error.message; } }`, ['a']);

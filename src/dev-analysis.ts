@@ -429,19 +429,17 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     if (module) {
       const seen = new Set([...visiting, module.file]);
       const imports = new Map([...externalImports(module, seen)].map(([name, item]) => [name, "binding" in item ? item.binding : opaque(item.members)]));
-      const own = new Set<string>();
       for (const statement of module.sourceFile.statements) {
         if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.exportClause) continue;
         const source = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? substituted(module.file, statement.moduleSpecifier.text, seen) : imports;
         if (ts.isNamespaceExport(statement.exportClause)) {
-          own.add(statement.exportClause.name.text);
           if (source.size) names.set(statement.exportClause.name.text, opaque(source)!);
         } else for (const element of statement.exportClause.elements) {
-          own.add(element.name.text);
           const binding = element.isTypeOnly ? undefined : source.get(importedName(element));
           if (binding) names.set(element.name.text, binding);
         }
       }
+      const own = exportedNames(module.sourceFile);
       for (const statement of module.sourceFile.statements) {
         if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || statement.exportClause || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
         for (const [name, binding] of substituted(module.file, statement.moduleSpecifier.text, seen)) if (name !== "default" && !own.has(name)) names.set(name, binding);
@@ -1364,6 +1362,23 @@ function importBindings(node: ts.ImportDeclaration | ts.ExportDeclaration): ts.N
     ...(named && ts.isNamespaceImport(named) ? [named] : []),
     ...(named && ts.isNamedImports(named) ? named.elements.filter((element) => !element.isTypeOnly) : []),
   ];
+}
+/** Names the module exports explicitly, other than through `export *`. */
+export function exportedNames(source: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const collect = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) names.add(name.text);
+    else for (const element of name.elements) if (!ts.isOmittedExpression(element)) collect(element.name);
+  };
+  for (const statement of source.statements) {
+    if (ts.isExportDeclaration(statement)) {
+      if (statement.exportClause) for (const element of ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : [statement.exportClause]) names.add(element.name.text);
+    } else if (ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) collect(declaration.name);
+      else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) names.add(statement.name.text);
+    }
+  }
+  return names;
 }
 /** The name a specifier takes from its module, before any `as`. */
 export function importedName(element: ts.ImportSpecifier | ts.ExportSpecifier): string { return (element.propertyName ?? element.name).text; }

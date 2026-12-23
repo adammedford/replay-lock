@@ -2,7 +2,7 @@ import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import MagicString from "magic-string";
 import ts from "typescript";
-import { buildDevProject, importedName, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
+import { buildDevProject, exportedNames, importedName, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
 import { typescriptScriptKind } from "./typescript-script-kind.js";
 import type { DevEnvironment, ResolvedDevOptions, DevTransformOptions, DevTransformResult } from "./dev-contract.js";
 
@@ -273,24 +273,6 @@ function externalImports(source: ts.SourceFile, declared: (specifier: string) =>
   }
   return result;
 }
-/** Names the module exports explicitly, other than through `export *`. */
-function exportedNames(source: ts.SourceFile): Set<string> {
-  const names = new Set<string>();
-  const collect = (name: ts.BindingName): void => {
-    if (ts.isIdentifier(name)) names.add(name.text);
-    else for (const element of name.elements) if (!ts.isOmittedExpression(element)) collect(element.name);
-  };
-  for (const statement of source.statements) {
-    if (ts.isExportDeclaration(statement)) {
-      if (statement.exportClause) for (const element of ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : [statement.exportClause]) names.add(element.name.text);
-    } else if (ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
-      if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) collect(declaration.name);
-      else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) names.add(statement.name.text);
-    }
-  }
-  return names;
-}
-
 function hasAsync(node: ts.Node): boolean {
   return ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword);
 }
