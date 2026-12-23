@@ -134,18 +134,21 @@ Each entry is `<specifier>#<export>`, split at the last `#`; use `default` for a
 
 Declaring a call states that its result is its whole influence on the caller. ReplayLock records its arguments and its result or thrown error, and does not check what else it does. Results are recorded as copies, so do not declare a call whose caller relies on object identity between results, or on a returned object or an argument changing later. Replay never runs it: calls must match the recorded order and arguments exactly (`EFFECT_TRACE_MISMATCH` otherwise), and imports of declared bindings are replaced by stubs. A module is not loaded during replay if everything project code imports from it is declared; an installed package that imports it still loads it, and is analyzed as usual. Whether the call returned a promise is recorded too, so removing an `await` fails.
 
-Direct calls (`useNavigation()`) and static member chains (`prisma.user.findFirst(...)`, with `prisma` declared) are supported. A call that returns a promise must be awaited, returned from an `async` function, or passed directly in a `Promise.all` array; its settled value is recorded. These uses are refused:
+Direct calls (`useNavigation()`) and static member chains (`session.user.name(...)`, with `session` declared) are supported. A call that returns a promise must be awaited, returned from an `async` function, or passed directly in a `Promise.all` array; its settled value is recorded. Only native promises are supported: a call that returns another thenable, such as a Prisma query, blocks the recording. These uses are refused:
 
 | Use | Code |
 | --- | --- |
 | A function passed to a declared call, at any depth | `FUNCTION_VALUE` |
 | A declared binding used other than by calling it: aliased, returned, passed on, or read as data. For a namespace import, any use except `namespace.member` | `FUNCTION_VALUE` |
+| A declared name that reaches the caller through one of several `export *` statements when another may provide the same name | `FUNCTION_VALUE` |
 | An optional call, spread arguments, or a computed member | `UNKNOWN_CALL` |
 | A declared call inside code ReplayLock does not instrument, such as a package | `UNINSTRUMENTED_EFFECT` |
 | Module-level code that uses a declared binding other than to re-export it | `EFFECTFUL_INITIALIZATION` |
 | A call that changes its arguments (blocks the recording) | `MUTATED_INPUT` |
 | A result with methods, or another value the codec does not support (blocks the recording); a built-in function passed as an argument | `UNSUPPORTED_VALUE` |
 | A promise that is not joined as described above (blocks the recording) | `UNSUPPORTED_EFFECT` |
+
+Two cases are not refused while recording. Module-level code that reaches a declared call through a function it calls, or through a decorator, fails verification with `EXTERNAL_OUTSIDE_CALL`. With Vite's `preserveSymlinks`, a linked workspace package is treated as installed, so its declared calls are neither recorded nor replaced and run for real during replay.
 
 `verify` exits `2` with `EXTERNAL_UNDECLARED` when a case depends on a call the configuration no longer declares, and with `EXTERNAL_OUTSIDE_CALL` when replayed code uses a stub outside a recorded call, even if it catches the error.
 

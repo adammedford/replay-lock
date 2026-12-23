@@ -128,6 +128,47 @@ test('a project export that shadows a star re-export is the project\'s own code,
   }
 });
 
+test('a name two star exports may both provide is refused, not taken for the declared one', { timeout: 60000 }, async t => {
+  const root = await fixture(t, { ...hooks,
+    'src/own.js': 'export function useStatus(name) { return { name, state: "busy" }; }',
+    'src/nested.js': "export * from './own.js';",
+    'src/unrelated.js': 'export const other = 1;',
+    'src/again.js': "export { useStatus } from 'hooks';",
+  });
+  const analyze = async barrel => {
+    await put(root, 'src/barrel.js', barrel);
+    const source = label.replace("'hooks'", "'./barrel.js'");
+    await put(root, 'src/target.js', source);
+    return transformDevSource({ root, id: path.join(root, 'src/target.js'), code: source, environment: 'node', generation: 'test', options: resolveDevOptions({ effects: { external: EXTERNAL } }), runtimeImport });
+  };
+  for (const barrel of ["export * from './own.js'; export * from 'hooks';", "export * from 'hooks'; export * from './own.js';", "export * from './nested.js'; export * from 'hooks';", "export * from 'missing-package'; export * from 'hooks';"]) {
+    const result = await analyze(barrel);
+    assert.equal(result.targets.length, 0, barrel);
+    assert.ok(result.diagnostics.some(item => item.code === 'FUNCTION_VALUE'), JSON.stringify(result.diagnostics));
+  }
+  for (const barrel of ["export * from './unrelated.js'; export * from 'hooks';", "export * from './again.js'; export * from 'hooks';"]) assert.match((await analyze(barrel)).code, /external:hooks#useStatus/, barrel);
+});
+
+test('a type-only export does not shadow a star export at run time', async t => {
+  const root = await fixture(t, { ...hooks, 'src/impl.ts': 'export function useStatus(name: string) { return { name, state: "busy" }; }' });
+  await put(root, 'src/barrel.ts', "export type { useStatus } from './impl.ts'; export * from 'hooks';");
+  const source = label.replace("'hooks'", "'./barrel.ts'");
+  await put(root, 'src/target.js', source);
+  const result = transformDevSource({ root, id: path.join(root, 'src/target.js'), code: source, environment: 'node', generation: 'test', options: resolveDevOptions({ effects: { external: EXTERNAL } }), runtimeImport });
+  assert.match(result.code, /external:hooks#useStatus/);
+});
+
+test("a declared subpath import does not match a nested package's own", async t => {
+  const root = await fixture(t, {
+    'src/nested/package.json': '{"name":"nested","type":"module","imports":{"#fmt":"./fmt.js"}}',
+    'src/nested/fmt.js': 'export function fmt(value) { return value + "!"; }',
+  });
+  const source = "import { fmt } from '#fmt';\nexport function target(value) { return fmt(value); }";
+  await put(root, 'src/nested/target.js', source);
+  const result = transformDevSource({ root, id: path.join(root, 'src/nested/target.js'), code: source, environment: 'node', generation: 'test', options: resolveDevOptions({ effects: { external: ['#fmt#fmt'] } }), runtimeImport });
+  assert.doesNotMatch(result.code, /external:/);
+});
+
 test('a synchronous throw from a joined call replays before later calls run', { timeout: 60000 }, async t => {
   const root = await fixture(t, hooks);
   const { observation, blocks } = await record(root, `import { find, refuse } from 'hooks';\nexport async function target(id) { try { return await Promise.all([refuse(), find(id)]); } catch (error) { return error.message; } }`, ['a']);

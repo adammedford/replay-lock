@@ -209,13 +209,18 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     return !!file && isFile(file) && inside(root, realpathSync.native(file));
   };
   const declarations = (options.effects.external ?? []).map((declaration) => ({ declaration, ...parseDevExternal(declaration) }));
+  const rootPackage = (from: string): boolean => {
+    for (let directory = path.dirname(from); directory !== root && inside(root, directory); directory = path.dirname(directory)) if (isFile(path.join(directory, "package.json"))) return false;
+    return true;
+  };
   const externals = (from: string, specifier: string): ReadonlyMap<string, string> => new Map(declarations.filter((entry) => {
     const [declared, imported] = [resolve(path.join(root, "package.json"), entry.specifier), resolve(from, specifier)];
     if (declared && imported) return declared === imported;
     // Unresolved code and Node builtins have no file to compare. A relative
-    // path means something else in each importer, so its text proves nothing.
+    // path means something else in each importer, so its text proves nothing;
+    // nor does a subpath import's outside the root package.
     const [left, right] = [entry.specifier, specifier].map((text) => applyAlias(text, options).replace(/^node:/, ""));
-    return left === right && !left!.startsWith(".");
+    return left === right && !left!.startsWith(".") && (!left!.startsWith("#") || rootPackage(from));
   }).map((entry) => [entry.name, entry.declaration]));
   const modules = new Map<string, DevModule>();
   // Excluded tests/configuration are fingerprinted but are not discovery roots.
@@ -422,6 +427,14 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
   type ExternalBinding = { declaration: string; opaque?: boolean };
   type ExternalImport = { node: ts.Node; binding: ExternalBinding } | { node: ts.Node; members: ReadonlyMap<string, ExternalBinding> };
   const none: ReadonlyMap<string, ExternalBinding> = new Map();
+  /** Whether a module may export a name. Code whose exports cannot be listed may export any. */
+  const mayExport = (from: string, specifier: string, name: string, visiting: ReadonlySet<string> = new Set()): boolean => {
+    const file = resolve(from, specifier), module = file === undefined ? undefined : modules.get(file);
+    if (!module || !ts.isExternalModule(module.sourceFile)) return true;
+    if (visiting.has(module.file)) return false;
+    const seen = new Set([...visiting, module.file]);
+    return exportedNames(module.sourceFile).has(name) || starExports(module.sourceFile).some((star) => mayExport(module.file, star, name, seen));
+  };
   /** Substituted names of an imported module: those declared for it, and those a project module re-exports. */
   const substituted = (from: string, specifier: string, visiting: ReadonlySet<string> = new Set()): ReadonlyMap<string, ExternalBinding> => {
     const names = new Map<string, ExternalBinding>();
@@ -440,9 +453,13 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
         }
       }
       const own = exportedNames(module.sourceFile);
-      for (const statement of module.sourceFile.statements) {
-        if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || statement.exportClause || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-        for (const [name, binding] of substituted(module.file, statement.moduleSpecifier.text, seen)) if (name !== "default" && !own.has(name)) names.set(name, binding);
+      const stars = starExports(module.sourceFile).map((star) => ({ star, names: substituted(module.file, star, seen) }));
+      for (const { star, names: provided } of stars) for (const [name, binding] of provided) {
+        if (name === "default" || own.has(name)) continue;
+        // Which of two star exports provides a name depends on the module
+        // loader, so it is only the declared one if they agree.
+        const disputed = stars.some((other) => other.star !== star && other.names.get(name)?.declaration !== binding.declaration && mayExport(module.file, other.star, name, seen));
+        names.set(name, disputed ? { ...binding, opaque: true } : binding);
       }
     }
     for (const [name, declaration] of externals(from, specifier)) names.set(name, { declaration });
@@ -1363,7 +1380,11 @@ function importBindings(node: ts.ImportDeclaration | ts.ExportDeclaration): ts.N
     ...(named && ts.isNamedImports(named) ? named.elements.filter((element) => !element.isTypeOnly) : []),
   ];
 }
-/** Names the module exports explicitly, other than through `export *`. */
+/** Specifiers of the module's `export *` statements. */
+function starExports(source: ts.SourceFile): string[] {
+  return source.statements.flatMap((statement) => ts.isExportDeclaration(statement) && !statement.isTypeOnly && !statement.exportClause && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? [statement.moduleSpecifier.text] : []);
+}
+/** Values the module exports explicitly, other than through `export *`. Type-only exports are erased. */
 export function exportedNames(source: ts.SourceFile): Set<string> {
   const names = new Set<string>();
   const collect = (name: ts.BindingName): void => {
@@ -1372,7 +1393,7 @@ export function exportedNames(source: ts.SourceFile): Set<string> {
   };
   for (const statement of source.statements) {
     if (ts.isExportDeclaration(statement)) {
-      if (statement.exportClause) for (const element of ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : [statement.exportClause]) names.add(element.name.text);
+      if (statement.exportClause && !statement.isTypeOnly) for (const element of ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : [statement.exportClause]) if (!ts.isExportSpecifier(element) || !element.isTypeOnly) names.add(element.name.text);
     } else if (ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
       if (ts.isVariableStatement(statement)) for (const declaration of statement.declarationList.declarations) collect(declaration.name);
       else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name) names.add(statement.name.text);
