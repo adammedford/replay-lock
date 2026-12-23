@@ -10,6 +10,6 @@ A private report should describe the affected commit, Node and dependency versio
 
 ## Supported code and boundaries
 
-ReplayLock is under active development. Security fixes target the current `main` branch; older commits are not maintained as separate release lines. The package remains private to prevent npm publication.
+StillHolds is under active development. Security fixes target the current `main` branch; older commits are not maintained as separate release lines. The package remains private to prevent npm publication.
 
-ReplayLock is intended only for local development and test workloads within the [supported V1 environment](README.md#supported-v1-environment). Its analysis and privacy checks are conservative safeguards, not proof that a callable is pure or that recorded values are safe to disclose. Review arguments, completions, adapter payloads, and accepted cases before committing them. Never record production or customer data.
+StillHolds is intended only for local development and test workloads within the [supported V1 environment](README.md#supported-v1-environment). Its analysis and privacy checks are conservative safeguards, not proof that a callable is pure or that recorded values are safe to disclose. Review arguments, completions, adapter payloads, and accepted cases before committing them. Never record production or customer data.

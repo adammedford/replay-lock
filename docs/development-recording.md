@@ -12,29 +12,29 @@ Use Node 22 and add the development plugin to the Vite configuration your applic
 
 ```ts
 import { defineConfig } from "vite";
-import { replaylock } from "replaylock/vite";
+import { stillholds } from "stillholds/vite";
 
-export default defineConfig({ plugins: [replaylock({ dev: true })] });
+export default defineConfig({ plugins: [stillholds({ dev: true })] });
 ```
 
 ```sh
-replaylock scan --dev
-replaylock record -- npm run dev
+stillholds scan --dev
+stillholds record -- npm run dev
 ```
 
 Use the application normally. Ctrl-C stops new capture, allows up to five seconds for in-flight calls and browser delivery, and forms pending candidates. A launch recording also stops its child server. To keep an existing server running, attach instead:
 
 ```sh
-replaylock record --attach http://localhost:5173/
+stillholds record --attach http://localhost:5173/
 ```
 
-The URL must be local HTTP and include the configured Vite base path. Attach requires the plugin to be installed and the CLI to run in the same project directory. The plugin publishes an owner-only discovery file under `.replaylock/dev/`; control requests use its token and browser delivery uses a separate session token. The collector rejects remote hosts and foreign origins. Multiple tabs can contribute to one session; acknowledged envelopes are deduplicated after delivery retries. A bounded browser `sessionStorage` queue retains unacknowledged envelopes across reloads and removes them after acknowledgement. If that storage is unavailable, capture reports a warning and uses its in-memory queue.
+The URL must be local HTTP and include the configured Vite base path. Attach requires the plugin to be installed and the CLI to run in the same project directory. The plugin publishes an owner-only discovery file under `.stillholds/dev/`; control requests use its token and browser delivery uses a separate session token. The collector rejects remote hosts and foreign origins. Multiple tabs can contribute to one session; acknowledged envelopes are deduplicated after delivery retries. A bounded browser `sessionStorage` queue retains unacknowledged envelopes across reloads and removes them after acknowledgement. If that storage is unavailable, capture reports a warning and uses its in-memory queue.
 
 Then review and verify:
 
 ```sh
-replaylock review
-replaylock verify
+stillholds review
+stillholds verify
 ```
 
 Review shows the explicit arguments, full external trace, completion, and provenance. Accept, reject, or skip each candidate. Exact comparison is the default; numeric tolerance is an explicit per-case review choice. Changing an accepted expectation requires a displayed replacement and confirmation. Recording and verification never update accepted expectations automatically.
@@ -67,14 +67,14 @@ A function that observes none of them is eligible. Their code still runs nativel
 
 Ordinary `async`/`await`, analyzed local calls, and supported `Promise.all` calls retain their own invocation context. Nested traces include their children's reads. Parent and child observations can each become independent cases. Browser execution and Node execution produce separate cases.
 
-Configuration belongs in `replaylock.config.ts` (or a supported JavaScript configuration extension):
+Configuration belongs in `stillholds.config.ts` (or a supported JavaScript configuration extension):
 
 ```ts
-import { defineReplayLock } from "replaylock";
+import { defineStillHolds } from "stillholds";
 
-export default defineReplayLock({
+export default defineStillHolds({
   capture: {
-    mode: "automatic", // Use "annotated" to require @replaylock capture.
+    mode: "automatic", // Use "annotated" to require @stillholds capture.
     include: ["src/**"],
     exclude: ["src/generated/**"],
   },
@@ -95,7 +95,7 @@ export default defineReplayLock({
 });
 ```
 
-Randomness, time, fetch, and filesystem reads default to enabled. No environment variables are enabled by default. Include defaults to project source; dependency, output, test, configuration, and ReplayLock data directories are excluded. Supplying an exclusion list replaces that default list. Source `@replaylock exclude <reason>` directives still apply. Development mode does not treat `assume-pure` as permission to replay an unrecognized effect.
+Randomness, time, fetch, and filesystem reads default to enabled. No environment variables are enabled by default. Include defaults to project source; dependency, output, test, configuration, and StillHolds data directories are excluded. Supplying an exclusion list replaces that default list. Source `@stillholds exclude <reason>` directives still apply. Development mode does not treat `assume-pure` as permission to replay an unrecognized effect.
 
 `replay.environment` supplies explicit string placeholders before verification imports project modules. It overrides those keys in the isolated worker's `process.env` and in Vite's `import.meta.env`, for Node and browser cases. Use synthetic values suitable for module initialization, such as a session-storage constructor's required configuration. Replay does not run your server entry's `dotenv/config` setup, load secret defaults, or fetch missing values. Other worker environment keys retain the normal process environment; runtime timezone and locale remain those recorded in the case.
 
@@ -132,12 +132,12 @@ Limits apply before browser transport and again at ingestion: depth 20, 10,000 v
 
 Source changes create new generations. For each extended input, the latest completed generation supplies its candidate; unrelated inputs remain available. An invocation mixing source generations or missing a completion is blocked. Case identity includes the callable, environment, arguments, and trace, and excludes the output, session, generation, and provenance.
 
-Completed envelopes are sealed under `.replaylock/observations/dev-sessions/<session-id>/`. Pending V2 candidates live in `.replaylock/observations/pending-v2/`; reviewed V1 and V2 cases coexist in `.replaylock/cases/`. Keep observations and discovery files ignored by Git. Production builds inject neither recording helpers nor synthetic replay exports.
+Completed envelopes are sealed under `.stillholds/observations/dev-sessions/<session-id>/`. Pending V2 candidates live in `.stillholds/observations/pending-v2/`; reviewed V1 and V2 cases coexist in `.stillholds/cases/`. Keep observations and discovery files ignored by Git. Production builds inject neither recording helpers nor synthetic replay exports.
 
 If the server crashes, stop the owning server process and recover only the completed envelopes:
 
 ```sh
-replaylock record --recover <session-id>
+stillholds record --recover <session-id>
 ```
 
 Recovery marks candidate provenance as partial. It does not reconstruct interrupted calls or automatically accept anything, and it refuses sessions whose owning process is still alive or that already have a completion result.
@@ -155,14 +155,14 @@ Node-only recording and replay do not need Chromium. On Linux CI, `npx playwrigh
 
 Exit `0` means success; `1` means behavior changed; `2` means policy, capture, schema, provider, or replay infrastructure failed. Useful additional diagnostics include `EFFECT_TRACE_MISMATCH`, `UNSUPPORTED_EFFECT`, `RUNTIME_PROFILE_MISMATCH`, `BROWSER_PROVIDER_MISSING`, `BROWSER_PROVIDER_FAILED`, `PENDING_LIMIT`, `INCOMPLETE_OBSERVATION`, `SESSION_PARTIAL`, and `INTRINSIC_MODIFIED`.
 
-Captured functions run built-ins such as `JSON`, `Math`, and array and string methods natively, so recording and replay require the engine's own built-ins. If code replaces, adds to, or removes a property of a core built-in or prototype after the runtime loads, or a built-in it relies on is not native when it loads, recording skips the call with an `INTRINSIC_MODIFIED` block and replay fails with `INTRINSIC_MODIFIED` (exit `2`). Polyfills that replace existing built-ins therefore disable capture. Libraries may add members to namespace objects and constructors, such as reflect-metadata's `Reflect.defineMetadata`, once the runtime has loaded: analysis never relies on uncatalogued members. An added well-known symbol such as `Symbol.hasInstance` still counts, as does any prototype change. Traced effects such as `Math.random` and `Date.now` are exempt because every call is intercepted. The original annotated Vitest workflow (`replaylock()` and `replaylock record -- vitest run`) keeps its V1 behavior.
+Captured functions run built-ins such as `JSON`, `Math`, and array and string methods natively, so recording and replay require the engine's own built-ins. If code replaces, adds to, or removes a property of a core built-in or prototype after the runtime loads, or a built-in it relies on is not native when it loads, recording skips the call with an `INTRINSIC_MODIFIED` block and replay fails with `INTRINSIC_MODIFIED` (exit `2`). Polyfills that replace existing built-ins therefore disable capture. Libraries may add members to namespace objects and constructors, such as reflect-metadata's `Reflect.defineMetadata`, once the runtime has loaded: analysis never relies on uncatalogued members. An added well-known symbol such as `Symbol.hasInstance` still counts, as does any prototype change. Traced effects such as `Math.random` and `Date.now` are exempt because every call is intercepted. The original annotated Vitest workflow (`stillholds()` and `stillholds record -- vitest run`) keeps its V1 behavior.
 
 ## Retaining a useful sample
 
 Development capture defaults to 20 distinct cases per callable and realm, with at most two per explicit-input/effect-structure group. Each application invocation still obtains fresh native random/time/read values. Retained cases keep the exact arguments, external-read trace and completion from that invocation.
 
 ```js
-export default defineReplayLock({
+export default defineStillHolds({
   capture: { retention: { maxPerCallable: 20, maxPerGroup: 2 } },
 });
 ```
@@ -176,9 +176,9 @@ Review shows candidates grouped by callable, realm, explicit input and effect st
 ## Explaining what happened
 
 ```sh
-npx replaylock scan --dev --json
-npx replaylock report --session <session-id>
-npx replaylock report --session <session-id> --json
+npx stillholds scan --dev --json
+npx stillholds report --session <session-id>
+npx stillholds report --session <session-id> --json
 ```
 
 Scan JSON has `schemaVersion: 1` and an `environments` array containing targets, exclusions and the source graph digest. Diagnostics include one-based source positions and bounded call/dependency cause chains. Session reports also have `schemaVersion: 1`; they are stored separately in `report.json` beside the session's sealed observations, with no change to accepted V2 case files.
@@ -195,17 +195,17 @@ When Express or another Node HTTP host owns the listener, pass that server throu
 ```js
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createViteServer } from 'vite';
-import { replaylock } from 'replaylock/vite';
+import { stillholds } from 'stillholds/vite';
 
 const http = createHttpServer(app);
 const vite = await createViteServer({
-  plugins: [replaylock({ dev: true })],
+  plugins: [stillholds({ dev: true })],
   server: { middlewareMode: { server: http }, hmr: { server: http } },
 });
 app.use(vite.middlewares);
 http.listen(3000, '127.0.0.1');
 ```
 
-The HMR setting carries browser stop acknowledgements on the same listener and avoids a separate shared WebSocket port. ReplayLock discovers the listener whether it starts before or after Vite. Use the normal `replaylock record -- npm run dev` or `record --attach http://127.0.0.1:3000/` command. Control requests still require the local session token. Closing either Vite or the external listener removes discovery metadata; closing Vite does not close the application's listener. Only plain HTTP listeners reachable over loopback are supported. `middlewareMode: true` alone does not identify an external server.
+The HMR setting carries browser stop acknowledgements on the same listener and avoids a separate shared WebSocket port. StillHolds discovers the listener whether it starts before or after Vite. Use the normal `stillholds record -- npm run dev` or `record --attach http://127.0.0.1:3000/` command. Control requests still require the local session token. Closing either Vite or the external listener removes discovery metadata; closing Vite does not close the application's listener. Only plain HTTP listeners reachable over loopback are supported. `middlewareMode: true` alone does not identify an external server.
 
 Development transforms only consider modules with eligible authored callables in the current source analysis. Excluded modules pass through without analyzing generated overlays; eligible modules still revalidate transformed code before instrumentation. Source edits and dependency changes refresh admission. Session-report diagnostic messages contain their diagnostic code; callable names and source positions remain separate structured fields.

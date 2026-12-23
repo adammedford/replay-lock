@@ -18,7 +18,7 @@ const vitestPath = path.join(repositoryRoot, "node_modules", "vitest", "vitest.m
 
 test("recording activation is capability-gated for ordinary Vitest and production Vite", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function calculate(value: number): number { return value + 1; }
 `,
     testSource: `import { calculate } from "../src/calculation.js";
@@ -28,8 +28,8 @@ test("ordinary", () => expect(calculate(2)).toBe(3));
   const invalidSession = path.join(project, "invalid-session");
   try {
     const ordinary = runVitest(project, {
-      REPLAYLOCK_SESSION_DIR: invalidSession,
-      REPLAYLOCK_SESSION_TOKEN: "guessable",
+      STILLHOLDS_SESSION_DIR: invalidSession,
+      STILLHOLDS_SESSION_TOKEN: "guessable",
     });
     assert.equal(ordinary.status, 0, output(ordinary));
     assert.deepEqual(await entriesOrEmpty(invalidSession), []);
@@ -43,7 +43,7 @@ test("ordinary", () => expect(calculate(2)).toBe(3));
       timeout: 30_000,
     });
     assert.equal(production.status, 0, output(production));
-    assert.deepEqual(await entriesOrEmpty(path.join(project, ".replaylock")), []);
+    assert.deepEqual(await entriesOrEmpty(path.join(project, ".stillholds")), []);
 
     const recorded = runRecord(project);
     assert.equal(recorded.status, 0, output(recorded));
@@ -58,29 +58,29 @@ test("instrumentation preserves supported call behavior without synthetic calls"
     source: `let naturalCalls = 0;
 export const calls = () => naturalCalls;
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function safeAdd(left: number, right: number): number { return left + right; }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function recursive(value: number, total = 0): number {
   naturalCalls += 1;
   console.log("natural", value);
   return value === 0 ? total : recursive(value - 1, total + value);
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function argumentCount(first: number): number { return arguments.length + first - first; }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function withThis(this: { base: number }, value: number): number { return this.base + value; }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function identity<T>(value: T): T { return value; }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function throwIdentity(value: unknown): never { throw value; }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const arrowIdentity = <T>(value: T): T => value;
 `,
     testSource: `import { argumentCount, arrowIdentity, calls, identity, recursive, safeAdd, throwIdentity, withThis } from "../src/calculation.js";
@@ -133,7 +133,7 @@ test("all observable call behavior", () => {
 
 test("storage failure keeps the application result, emits infrastructure status, and records no candidate", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function calculate(value: number): number { return value + 1; }
 `,
     testSource: `import { writeFileSync } from "node:fs";
@@ -142,7 +142,7 @@ import { calculate } from "../src/calculation.js";
 import { expect, test } from "vitest";
 
 test("application behavior survives unavailable worker storage", () => {
-  writeFileSync(path.join(process.env.REPLAYLOCK_SESSION_DIR, "workers"), "blocked\\n");
+  writeFileSync(path.join(process.env.STILLHOLDS_SESSION_DIR, "workers"), "blocked\\n");
   expect(calculate(41)).toBe(42);
 });
 `,
@@ -152,7 +152,7 @@ test("application behavior survives unavailable worker storage", () => {
     assert.equal(result.status, 2, output(result));
     assert.match(output(result), /STORE_WRITE_FAILED SESSION_PARTIAL: STORAGE_FAILURE/);
     assert.deepEqual(
-      await entriesOrEmpty(path.join(project, ".replaylock", "observations", "pending")),
+      await entriesOrEmpty(path.join(project, ".stillholds", "observations", "pending")),
       [],
     );
   } finally {
@@ -164,8 +164,8 @@ test("composed source maps retain authored failure locations", async () => {
   const authoredLine = 6;
   const project = await makeProject({
     source: `/**
- * @replaylock capture
- * @replaylock assume-pure reviewed local Error construction
+ * @stillholds capture
+ * @stillholds assume-pure reviewed local Error construction
  */
 export function authoredFailure(): never {
   throw new Error("AUTHORED_FAILURE");
@@ -190,9 +190,9 @@ test("Promise and thenable completions pass through unobserved", async () => {
     source: `export let propertyReads = 0;
 const promise = Promise.resolve(1);
 const thenable = new Proxy({}, { get() { propertyReads += 1; throw new Error("thenable inspected"); } });
-/** @replaylock capture */
+/** @stillholds capture */
 export function promiseIdentity(): Promise<number> { return promise; }
-/** @replaylock capture */
+/** @stillholds capture */
 export function thenableIdentity(): object { return thenable; }
 `,
     testSource: `import { promiseIdentity, propertyReads, thenableIdentity } from "../src/calculation.js";
@@ -213,11 +213,11 @@ test("identity and no assimilation", () => {
     assert.doesNotMatch(output(result), /Recorded 0 candidate\(s\)/);
     assert.deepEqual(await observationRecords(project), []);
 
-    const session = await mkdtemp(path.join(os.tmpdir(), "replaylock-thenable-runtime-"));
-    const previousDirectory = process.env.REPLAYLOCK_SESSION_DIR;
-    const previousToken = process.env.REPLAYLOCK_SESSION_TOKEN;
-    process.env.REPLAYLOCK_SESSION_DIR = session;
-    process.env.REPLAYLOCK_SESSION_TOKEN = "a".repeat(64);
+    const session = await mkdtemp(path.join(os.tmpdir(), "stillholds-thenable-runtime-"));
+    const previousDirectory = process.env.STILLHOLDS_SESSION_DIR;
+    const previousToken = process.env.STILLHOLDS_SESSION_TOKEN;
+    process.env.STILLHOLDS_SESSION_DIR = session;
+    process.env.STILLHOLDS_SESSION_TOKEN = "a".repeat(64);
     try {
       const metadata = {
         locator: { module: "src/direct.ts", exportName: "completion" },
@@ -258,10 +258,10 @@ test("identity and no assimilation", () => {
         }],
       );
     } finally {
-      if (previousDirectory === undefined) delete process.env.REPLAYLOCK_SESSION_DIR;
-      else process.env.REPLAYLOCK_SESSION_DIR = previousDirectory;
-      if (previousToken === undefined) delete process.env.REPLAYLOCK_SESSION_TOKEN;
-      else process.env.REPLAYLOCK_SESSION_TOKEN = previousToken;
+      if (previousDirectory === undefined) delete process.env.STILLHOLDS_SESSION_DIR;
+      else process.env.STILLHOLDS_SESSION_DIR = previousDirectory;
+      if (previousToken === undefined) delete process.env.STILLHOLDS_SESSION_TOKEN;
+      else process.env.STILLHOLDS_SESSION_TOKEN = previousToken;
       await rm(session, { recursive: true, force: true });
     }
   } finally {
@@ -271,13 +271,13 @@ test("identity and no assimilation", () => {
 
 test("zero-invocation handshake differs from missing plugin", async () => {
   const active = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function untouched(value: number): number { return value; }
 `,
     testSource: `test("does not invoke", () => expect(true).toBe(true));\n`,
   });
   const missing = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function untouched(value: number): number { return value; }
 `,
     testSource: `test("passes", () => expect(true).toBe(true));\n`,
@@ -301,9 +301,9 @@ export function untouched(value: number): number { return value; }
   }
 });
 
-test("wrapped command failure remains primary while ReplayLock failure is separate", async () => {
+test("wrapped command failure remains primary while StillHolds failure is separate", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function value(input: number): number { return input; }
 `,
     testSource: `test("unused", () => expect(true).toBe(true));\n`,
@@ -346,7 +346,7 @@ test("record preflight never launches the wrapped command without a capture targ
 
 test("record preflight never launches the wrapped command when every target is blocked", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function effectful(): number { return Date.now(); }
 `,
     testSource: `test("unused", () => expect(true).toBe(true));\n`,
@@ -369,8 +369,8 @@ export function effectful(): number { return Date.now(); }
 test("a known effect contradicting assume-pure is an assertion conflict before execution", async () => {
   const project = await makeProject({
     source: `/**
- * @replaylock capture
- * @replaylock assume-pure reviewed clock access
+ * @stillholds capture
+ * @stillholds assume-pure reviewed clock access
  */
 export function effectful(): number { return Date.now(); }
 `,
@@ -393,7 +393,7 @@ export function effectful(): number { return Date.now(); }
 
 test("invalid adapter configuration stops before the wrapped command", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function eligible(value: number): number { return value + 1; }
 `,
     testSource: `test("unused", () => expect(true).toBe(true));\n`,
@@ -401,7 +401,7 @@ export function eligible(value: number): number { return value + 1; }
   const sentinel = path.join(project, "business-executed");
   try {
     await writeFile(
-      path.join(project, "replaylock.config.ts"),
+      path.join(project, "stillholds.config.ts"),
       `export default { valueAdapters: [{}] };\n`,
     );
     const result = runCli(project, [
@@ -418,14 +418,14 @@ export function eligible(value: number): number { return value + 1; }
 
 test("record setup write failures use the stable store diagnostic before execution", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function eligible(value: number): number { return value + 1; }
 `,
     testSource: `test("unused", () => expect(true).toBe(true));\n`,
   });
   const sentinel = path.join(project, "business-executed");
   try {
-    await writeFile(path.join(project, ".replaylock"), "blocks the store directory");
+    await writeFile(path.join(project, ".stillholds"), "blocks the store directory");
     const result = runCli(project, [
       "record", "--", process.execPath, "-e",
       `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "executed")`,
@@ -440,15 +440,15 @@ export function eligible(value: number): number { return value + 1; }
 
 test("pending artifact write failures use the stable store diagnostic", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function eligible(value: number): number { return value + 1; }
 `,
     testSource: `import { eligible } from "../src/calculation.js";
 test("natural", () => expect(eligible(1)).toBe(2));\n`,
   });
   try {
-    await mkdir(path.join(project, ".replaylock", "observations"), { recursive: true });
-    await writeFile(path.join(project, ".replaylock", "observations", "pending"), "blocks pending writes");
+    await mkdir(path.join(project, ".stillholds", "observations"), { recursive: true });
+    await writeFile(path.join(project, ".stillholds", "observations", "pending"), "blocks pending writes");
     const result = runRecord(project);
     assert.equal(result.status, 2, output(result));
     assert.match(
@@ -461,7 +461,7 @@ test("natural", () => expect(eligible(1)).toBe(2));\n`,
 });
 
 async function makeProject({ source, testSource, plugin = true }) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-wrapper-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-wrapper-"));
   await cp(fixtureRoot, project, { recursive: true });
   await writeFile(path.join(project, "src", "calculation.ts"), source);
   await writeFile(path.join(project, "test", "calculation.test.ts"), testSource);
@@ -473,7 +473,7 @@ async function makeProject({ source, testSource, plugin = true }) {
   }
   const nodeModules = path.join(project, "node_modules");
   await mkdir(nodeModules);
-  await symlink(repositoryRoot, path.join(nodeModules, "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(nodeModules, "stillholds"), process.platform === "win32" ? "junction" : "dir");
   return project;
 }
 
@@ -501,13 +501,13 @@ function runCli(project, arguments_) {
 
 function scrubbedEnvironment() {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return environment;
 }
 
 async function observationRecords(project) {
-  const sessionsRoot = path.join(project, ".replaylock", "observations", "sessions");
+  const sessionsRoot = path.join(project, ".stillholds", "observations", "sessions");
   const records = [];
   for (const session of await entriesOrEmpty(sessionsRoot)) {
     const workersDirectory = path.join(sessionsRoot, session, "workers");

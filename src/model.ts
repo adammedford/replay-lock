@@ -15,7 +15,7 @@ import {
 } from "./canonical.js";
 
 export const CASE_SCHEMA_VERSION = 1 as const;
-export const REPLAYLOCK_VERSION = "0.1.0" as const;
+export const STILLHOLDS_VERSION = "0.1.0" as const;
 
 export interface CallableLocator {
   module: string;
@@ -73,7 +73,7 @@ export interface RuntimeProfile {
   node: string;
   vite: string;
   vitest: string;
-  replaylock: string;
+  stillholds: string;
   platform: NodeJS.Platform;
   architecture: string;
   timezone: string;
@@ -247,7 +247,7 @@ export function validateObservation(value: unknown): Observation {
     !isSha256Digest(value.sourceGraphDigest) ||
     !isRuntimeProfile(value.runtimeProfile)
   ) {
-    throw new Error("Malformed ReplayLock observation");
+    throw new Error("Malformed StillHolds observation");
   }
 
   const representation = Array.isArray(value.arguments) ? "raw" : "canonical";
@@ -298,7 +298,7 @@ export function validateSourceDiagnostic(value: unknown): SourceDiagnostic {
     typeof value.message !== "string" ||
     value.message.length === 0
   ) {
-    throw new Error("Malformed ReplayLock source diagnostic");
+    throw new Error("Malformed StillHolds source diagnostic");
   }
 
   return {
@@ -415,17 +415,17 @@ export interface AtomicWriteOptions {
  * write or rename fails, so a failure cannot litter the directory it targeted.
  */
 /**
- * Recording state, scratch files and the reviewed cases share `.replaylock/`.
+ * Recording state, scratch files and the reviewed cases share `.stillholds/`.
  * Its own ignore file keeps all but `cases/` out of Git, as recorded values
  * must never be committed by accident, and out of tools that scan the
  * project: Tailwind's source detection otherwise rescans every recording
  * write. An existing file, possibly edited by the user, is kept.
  */
-const STATE_GITIGNORE = "# Written by ReplayLock: recording state and scratch files stay out of Git.\n# Reviewed cases in cases/ are meant to be committed.\n/*\n!/.gitignore\n!/cases/\n";
+const STATE_GITIGNORE = "# Written by StillHolds: recording state and scratch files stay out of Git.\n# Reviewed cases in cases/ are meant to be committed.\n/*\n!/.gitignore\n!/cases/\n";
 const ignoredStates = new Set<string>();
 async function ignoreState(directory: string): Promise<void> {
   const parts = directory.split(path.sep);
-  const index = parts.lastIndexOf(".replaylock");
+  const index = parts.lastIndexOf(".stillholds");
   if (index < 0) return;
   const state = parts.slice(0, index + 1).join(path.sep);
   if (ignoredStates.has(state)) return;
@@ -434,7 +434,7 @@ async function ignoreState(directory: string): Promise<void> {
   ignoredStates.add(state);
 }
 
-/** Create a directory under `.replaylock/`, owner-only, with the state ignore file. */
+/** Create a directory under `.stillholds/`, owner-only, with the state ignore file. */
 export async function makeStateDirectory(directory: string): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await ignoreState(directory);
@@ -847,7 +847,7 @@ function isRuntimeProfile(value: unknown): value is RuntimeProfile {
     typeof value.node === "string" &&
     typeof value.vite === "string" &&
     typeof value.vitest === "string" &&
-    typeof value.replaylock === "string" &&
+    typeof value.stillholds === "string" &&
     typeof value.platform === "string" &&
     typeof value.architecture === "string" &&
     typeof value.timezone === "string" &&
@@ -856,7 +856,7 @@ function isRuntimeProfile(value: unknown): value is RuntimeProfile {
       value.node,
       value.vite,
       value.vitest,
-      value.replaylock,
+      value.stillholds,
       value.platform,
       value.architecture,
       value.timezone,

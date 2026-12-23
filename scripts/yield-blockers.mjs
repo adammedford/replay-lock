@@ -191,8 +191,8 @@ export function formatBlockersText(environment, report, { top = 15 } = {}) {
 
 const cell = value => String(value).replaceAll('|', '\\|');
 
-export function formatBlockersMarkdown({ project, commit, replaylockCommit, catalogVersion, generatedAt, environments }, { top = 20 } = {}) {
-  const out = [`# Development capture blockers: ${project}`, '', `Generated ${generatedAt} with \`npm run yield:dev -- --blockers\` (catalog ${catalogVersion}${replaylockCommit ? `, ReplayLock ${replaylockCommit}` : ''})${commit ? ` for ${project} at \`${commit}\`` : ''}.`, '', `${UPPER_BOUND_NOTE} ${SHAPES_NOTE} A blocker is *inherited* when its root is reached through a callee, import or initializer rather than the callable's own body.`];
+export function formatBlockersMarkdown({ project, commit, stillholdsCommit, catalogVersion, generatedAt, environments }, { top = 20 } = {}) {
+  const out = [`# Development capture blockers: ${project}`, '', `Generated ${generatedAt} with \`npm run yield:dev -- --blockers\` (catalog ${catalogVersion}${stillholdsCommit ? `, StillHolds ${stillholdsCommit}` : ''})${commit ? ` for ${project} at \`${commit}\`` : ''}.`, '', `${UPPER_BOUND_NOTE} ${SHAPES_NOTE} A blocker is *inherited* when its root is reached through a callee, import or initializer rather than the callable's own body.`];
   for (const { environment, report } of environments) {
     out.push('', `## ${environment}`, '', '| Eligible | Skipped | Outside shapes | Blocked in own body | Inherited only |', '|---|---|---|---|---|', `| ${report.eligible} | ${report.skipped} | ${report.outsideShapes} | ${report.ownBody} | ${report.inheritedOnly} |`);
     if (report.outsideShapes) out.push('', `Outside supported shapes by construct (a callable counts once per construct): ${shapeKinds(report)}.`);

@@ -85,7 +85,7 @@ export interface AnalyzeDirectEffectsOptions {
    *
    * "descend" (default) is what the V1 static-safety path needs: a nested effect
    * is lexically certain when that function runs, so it must refute the callable
-   * rather than surface only as an unresolvable call that `@replaylock
+   * rather than surface only as an unresolvable call that `@stillholds
    * assume-pure` could discharge.
    *
    * "skip" preserves the pre-nested-descent behavior for the V2 development
@@ -202,7 +202,7 @@ function analyzeCallableEffects({ source, sourceFile, callable, nestedFunctions 
       // call written inside a nested function is lexically certain whenever that
       // function runs. For the V1 path, stopping here let such an effect be
       // reported only as the enclosing higher-order call being unresolvable --
-      // an UNKNOWN_CALL, which `@replaylock assume-pure` is allowed to discharge.
+      // an UNKNOWN_CALL, which `@stillholds assume-pure` is allowed to discharge.
       // Descend so the effect refutes instead. The V2 development analyzer opts
       // out (see nestedFunctions) because it captures nested effects another way.
       if (nestedFunctions === "skip") return;

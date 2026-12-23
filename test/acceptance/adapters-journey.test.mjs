@@ -18,7 +18,7 @@ test("one configured domain adapter completes the adapted characterization journ
     assert.equal(recorded.status, 0, output(recorded));
     assert.match(output(recorded), /Recorded 1 candidate\(s\)/);
 
-    const pendingDirectory = path.join(project, ".replaylock", "observations", "pending");
+    const pendingDirectory = path.join(project, ".stillholds", "observations", "pending");
     const [pendingName] = await jsonFiles(pendingDirectory);
     assert.ok(pendingName, "the natural adapted call must create one pending candidate");
     const pending = JSON.parse(await readFile(path.join(pendingDirectory, pendingName), "utf8"));
@@ -32,9 +32,9 @@ test("one configured domain adapter completes the adapted characterization journ
     assert.match(output(review), /"cents"/);
     assert.doesNotMatch(output(review), /constructor|private|Money/);
 
-    const [caseName] = await jsonFiles(path.join(project, ".replaylock", "cases"));
+    const [caseName] = await jsonFiles(path.join(project, ".stillholds", "cases"));
     assert.ok(caseName, "explicit acceptance must create one case");
-    const casePath = path.join(project, ".replaylock", "cases", caseName);
+    const casePath = path.join(project, ".stillholds", "cases", caseName);
     const acceptedBytes = await readFile(casePath);
     const accepted = JSON.parse(acceptedBytes.toString("utf8"));
     assertAdaptedNodes(accepted);
@@ -59,17 +59,17 @@ test("adapter registration changes encodability but cannot erase purity evidence
     const result = runRecord(project);
     assert.equal(result.status, 2, output(result));
     assert.match(output(result), /KNOWN_EFFECT/);
-    assert.equal((await jsonFiles(path.join(project, ".replaylock", "observations", "pending"))).length, 0);
+    assert.equal((await jsonFiles(path.join(project, ".stillholds", "observations", "pending"))).length, 0);
   } finally {
     await rm(project, { recursive: true, force: true });
   }
 });
 
 async function makeProject(effectful) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-adapter-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-adapter-"));
   await cp(fixtureRoot, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(repositoryRoot, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   await writeFile(path.join(project, "src", "money.ts"), `
 let deserializations = 0;
 export class Money {
@@ -79,8 +79,8 @@ export class Money {
 export function noteDeserialization(): void { deserializations += 1; }
 export function deserializationCount(): number { return deserializations; }
 `);
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock, defineValueAdapter } from "replaylock";
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds, defineValueAdapter } from "stillholds";
 import { Money, noteDeserialization } from "./src/money.js";
 
 const money = defineValueAdapter({
@@ -97,14 +97,14 @@ const money = defineValueAdapter({
   },
 });
 
-export default defineReplayLock({ valueAdapters: [money] });
+export default defineStillHolds({ valueAdapters: [money] });
 `);
   const body = effectful
     ? "return Money.fromCents(value.cents + Math.random());"
     : "return Money.fromCents(value.cents + 25);";
   const policy = effectful
-    ? "/** @replaylock capture */"
-    : `/**\n * @replaylock capture\n * @replaylock assume-pure reviewed domain-value access\n */`;
+    ? "/** @stillholds capture */"
+    : `/**\n * @stillholds capture\n * @stillholds assume-pure reviewed domain-value access\n */`;
   await writeFile(path.join(project, "src", "calculation.ts"), `
 import { Money } from "./money.js";
 ${policy}
@@ -134,8 +134,8 @@ function runRecord(project) {
 
 function runCli(project, arguments_, input) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cliPath, ...arguments_], {
     cwd: project,
     encoding: "utf8",
@@ -165,7 +165,7 @@ function assertAdaptedNodes(artifact) {
 }
 
 async function completedSessionRecords(project) {
-  const sessionsRoot = path.join(project, ".replaylock", "observations", "sessions");
+  const sessionsRoot = path.join(project, ".stillholds", "observations", "sessions");
   const records = [];
   for (const session of await entriesOrEmpty(sessionsRoot)) {
     for (const worker of await entriesOrEmpty(path.join(sessionsRoot, session, "workers"))) {

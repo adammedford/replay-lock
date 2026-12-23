@@ -88,7 +88,7 @@ test("assumption fingerprints cover modules, one lockfile, evidence, analyzer, a
 });
 
 test("explicit lockfile paths require the project root and stay inside it", () => {
-  const temporaryRoot = mkdtempSync(path.join(os.tmpdir(), "replaylock-assumption-"));
+  const temporaryRoot = mkdtempSync(path.join(os.tmpdir(), "stillholds-assumption-"));
   const projectRoot = path.join(temporaryRoot, "project");
   const outsideRoot = path.join(temporaryRoot, "outside");
   mkdirSync(projectRoot);
@@ -108,10 +108,10 @@ test("explicit lockfile paths require the project root and stay inside it", () =
 });
 
 test("all provenance callers enforce the same exactly-one lockfile selection", async () => {
-  const projectRoot = mkdtempSync(path.join(os.tmpdir(), "replaylock-lockfile-"));
+  const projectRoot = mkdtempSync(path.join(os.tmpdir(), "stillholds-lockfile-"));
   writeFileSync(path.join(projectRoot, "package-lock.json"), "npm");
   writeFileSync(path.join(projectRoot, "yarn.lock"), "yarn");
-  const expected = /ReplayLock requires exactly one supported project lockfile \(package-lock\.json, yarn\.lock\)/;
+  const expected = /StillHolds requires exactly one supported project lockfile \(package-lock\.json, yarn\.lock\)/;
   assert.throws(() => selectProjectLockfile({ projectRoot }), expected);
   await assert.rejects(readProjectLockfile(projectRoot), expected);
 });

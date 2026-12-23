@@ -44,7 +44,7 @@ test('package exports, dependency contents, aliases and configuration are finger
   await put(root,'node_modules/tiny/unsafe.js','export function h(n){return n+2;}');assert.ok(names(cache.analyze('node')).includes('src/a.js#a'));
   options.resolveAliases=[{find:'tiny',replacement:path.join(root,'missing.js')}];assert.ok(!names(cache.analyze('node')).includes('src/a.js#a'));
   await put(root,'missing.js','export function h(n){return n+3;}');assert.ok(names(cache.analyze('node')).includes('src/a.js#a'));
-  const previous=cache.analyze('node');await put(root,'replaylock.config.mjs','export default {capture:{mode:"annotated"}};');assert.notEqual(cache.analyze('node'),previous);
+  const previous=cache.analyze('node');await put(root,'stillholds.config.mjs','export default {capture:{mode:"annotated"}};');assert.notEqual(cache.analyze('node'),previous);
 });
 
 

@@ -207,7 +207,7 @@ export function createDevSessionReport(session: string, initial?: DevSessionRepo
 export async function readDevSessionReport(root: string, session: string): Promise<DevSessionReport> {
   if (!sessionPattern.test(session)) throw new Error("INVALID_SESSION_ID");
   const base = await realpath(root);
-  const requested = path.join(base, ".replaylock", "observations", "dev-sessions", session, "report.json");
+  const requested = path.join(base, ".stillholds", "observations", "dev-sessions", session, "report.json");
   const file = await realpath(requested);
   if (file !== requested || (await stat(file)).size > reportLimit) return invalid();
   const report = parseDevReport(JSON.parse(await readFile(file, "utf8")));
@@ -216,7 +216,7 @@ export async function readDevSessionReport(root: string, session: string): Promi
 }
 
 export function formatDevReport(report: DevSessionReport): string {
-  const result = [`ReplayLock session ${report.session}: ${report.status}; counts ${report.countsComplete ? "complete" : "partial/provisional"}`];
+  const result = [`StillHolds session ${report.session}: ${report.status}; counts ${report.countsComplete ? "complete" : "partial/provisional"}`];
   for (const row of report.rows) {
     result.push(`${row.environment} ${row.locator.module}#${row.locator.namePath.join(".")} [${row.generation}] ${row.eligibility}, ${row.execution}: invoked=${row.invoked ?? "unknown"}, completed=${row.completed ?? "unknown"}, retained=${row.retained}, duplicates=${row.duplicates}, omitted=${row.omitted}`);
     for (const finding of row.diagnostics) result.push(formatDevDiagnostic(finding));

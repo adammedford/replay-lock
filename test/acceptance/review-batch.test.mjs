@@ -16,7 +16,7 @@ const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -24,7 +24,7 @@ const runtimeProfile = {
 };
 
 test("accepting the remaining candidates in a file batch-accepts every subsequent same-module candidate without a separate prompt", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-review-batch-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-review-batch-"));
   try {
     const alpha = makeCandidate("src/calculation.ts", "alpha", 1);
     const beta = makeCandidate("src/calculation.ts", "beta", 2);
@@ -48,7 +48,7 @@ test("accepting the remaining candidates in a file batch-accepts every subsequen
 });
 
 test("batch accept only covers candidates from the same module; a later module still prompts normally", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-review-batch-scope-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-review-batch-scope-"));
   try {
     const alpha = makeCandidate("src/calculation.ts", "alpha", 1);
     const beta = makeCandidate("src/calculation.ts", "beta", 2);
@@ -69,8 +69,8 @@ test("batch accept only covers candidates from the same module; a later module s
 });
 
 test("a batch-accepted case is byte-identical to accepting the same candidate individually", async () => {
-  const individualProject = await mkdtemp(path.join(os.tmpdir(), "replaylock-review-batch-individual-"));
-  const batchProject = await mkdtemp(path.join(os.tmpdir(), "replaylock-review-batch-compare-"));
+  const individualProject = await mkdtemp(path.join(os.tmpdir(), "stillholds-review-batch-individual-"));
+  const batchProject = await mkdtemp(path.join(os.tmpdir(), "stillholds-review-batch-compare-"));
   try {
     const candidateA = makeCandidate("src/calculation.ts", "alpha", 1);
     const candidateB = makeCandidate("src/calculation.ts", "beta", 2);
@@ -105,7 +105,7 @@ function makeCandidate(module, exportName, value) {
 }
 
 async function writePending(project, candidates) {
-  const directory = path.join(project, ".replaylock", "observations", "pending");
+  const directory = path.join(project, ".stillholds", "observations", "pending");
   await mkdir(directory, { recursive: true });
   for (const candidate of candidates) {
     await writeFile(path.join(directory, `${candidate.caseId}.json`), artifactJson(candidate));
@@ -122,17 +122,17 @@ function runReview(project, input) {
 }
 
 async function pendingFiles(project) {
-  return jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
+  return jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
 }
 
 async function caseArtifacts(project) {
-  const directory = path.join(project, ".replaylock", "cases");
+  const directory = path.join(project, ".stillholds", "cases");
   const filenames = await jsonFiles(directory);
   return Promise.all(filenames.map(async (filename) => JSON.parse(await readFile(path.join(directory, filename), "utf8"))));
 }
 
 async function caseBytes(project) {
-  const directory = path.join(project, ".replaylock", "cases");
+  const directory = path.join(project, ".stillholds", "cases");
   const filenames = await jsonFiles(directory);
   return Promise.all(filenames.map((filename) => readFile(path.join(directory, filename), "utf8")));
 }

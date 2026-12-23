@@ -18,7 +18,7 @@ const artifactsUrl = pathToFileURL(path.join(root, "dist/dev-artifacts.js")).hre
 const verifyUrl = pathToFileURL(path.join(root, "dist/dev-verify.js")).href;
 const digest = `sha256:${"a".repeat(64)}`;
 const profiles = { node: runtimeProfile("node"), browser: { environment: "browser", runtime: "browser:chromium", timezone: "UTC", locale: "en-US" } };
-const options = resolveDevOptions({ effects: { environment: ["REPLAYLOCK_TEST_VALUE"] } });
+const options = resolveDevOptions({ effects: { environment: ["STILLHOLDS_TEST_VALUE"] } });
 function observation(overrides = {}) {
   return { locator: { module: "src/target.mjs", kind: "export", namePath: ["target"] }, environment: "node", generation: "0001", sourceGraphDigest: digest,
     arguments: encodeDevValue([2]), trace: [{ kind: "call", id: 0, operation: "Math.random", arguments: encodeDevValue([]) }, { kind: "return", id: 0, value: encodeDevValue(0.25) }],
@@ -26,14 +26,14 @@ function observation(overrides = {}) {
 }
 function candidate(overrides = {}) { const obs = observation(overrides); return createDevCandidate(obs, digest, profiles[obs.environment]); }
 async function fixture(t, source = "export function target(value) { return value + Math.random(); }\n") {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-dev-artifacts-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-dev-artifacts-"));
   t.after(() => rm(project, { recursive: true, force: true }));
   await mkdir(path.join(project, "src"));
   await writeFile(path.join(project, "package.json"), JSON.stringify({ private: true, type: "module" }));
   await writeFile(path.join(project, "package-lock.json"), JSON.stringify({ lockfileVersion: 3 }));
   await writeFile(path.join(project, "src/target.mjs"), source);
   await mkdir(path.join(project, "node_modules"));
-  await symlink(root, path.join(project, "node_modules/replaylock"), "dir");
+  await symlink(root, path.join(project, "node_modules/stillholds"), "dir");
   return project;
 }
 async function files(project, relative) {
@@ -41,10 +41,10 @@ async function files(project, relative) {
   try { return await Promise.all((await readdir(directory)).filter(name => name.endsWith(".json")).sort().map(async name => ({ name, text: await readFile(path.join(directory, name), "utf8") }))); }
   catch (error) { if (error.code === "ENOENT") return []; throw error; }
 }
-const pendingFiles = project => files(project, ".replaylock/observations/pending-v2");
-const acceptedFiles = project => files(project, ".replaylock/cases");
+const pendingFiles = project => files(project, ".stillholds/observations/pending-v2");
+const acceptedFiles = project => files(project, ".stillholds/cases");
 async function writeCases(project, cases, pending = false) {
-  const directory = path.join(project, pending ? ".replaylock/observations/pending-v2" : ".replaylock/cases");
+  const directory = path.join(project, pending ? ".stillholds/observations/pending-v2" : ".stillholds/cases");
   await mkdir(directory, { recursive: true });
   for (const item of cases) await writeFile(path.join(directory, `${item.caseId}.json`), devArtifactJson(item));
 }
@@ -109,14 +109,14 @@ test("recorded state is ignored by Git and project scanners while reviewed cases
   await writeCases(project, [toDevCase(candidate())]);
   const ignored = file => spawnSync("git", ["check-ignore", "-q", file], { cwd: project }).status === 0;
   const [pending] = await pendingFiles(project);
-  assert.ok(ignored(`.replaylock/observations/pending-v2/${pending.name}`));
-  assert.ok(ignored(".replaylock/dev/server.json") && ignored(".replaylock/verify/run/replay-0.test.mjs"));
+  assert.ok(ignored(`.stillholds/observations/pending-v2/${pending.name}`));
+  assert.ok(ignored(".stillholds/dev/server.json") && ignored(".stillholds/verify/run/replay-0.test.mjs"));
   const [accepted] = await acceptedFiles(project);
-  assert.ok(!ignored(`.replaylock/cases/${accepted.name}`) && !ignored(".replaylock/.gitignore"));
+  assert.ok(!ignored(`.stillholds/cases/${accepted.name}`) && !ignored(".stillholds/.gitignore"));
   // An edited ignore file is the user's.
-  await writeFile(path.join(project, ".replaylock/.gitignore"), "/observations/\n");
+  await writeFile(path.join(project, ".stillholds/.gitignore"), "/observations/\n");
   await persistDevObservations(project, [observation({ arguments: encodeDevValue([5]) })], digest, profiles);
-  assert.equal(await readFile(path.join(project, ".replaylock/.gitignore"), "utf8"), "/observations/\n");
+  assert.equal(await readFile(path.join(project, ".stillholds/.gitignore"), "utf8"), "/observations/\n");
 });
 
 test("privacy validation covers input, result, trace, binary and metadata before persistence", async t => {
@@ -168,7 +168,7 @@ test("latest complete generation wins per extended input and retains unrelated p
 test("accepted shared cases survive capture; same behavior is suppressed and changed output is an explicit replacement", async t => {
   const project = await fixture(t);
   await writeCases(project, [toDevCase(candidate())]);
-  const legacyPath = path.join(project, ".replaylock/cases/legacy.json");
+  const legacyPath = path.join(project, ".stillholds/cases/legacy.json");
   await writeFile(legacyPath, '{"schemaVersion":1,"legacy":"untouched"}\n');
   const before = await acceptedFiles(project);
   let result = await persistDevObservations(project, [observation()], digest, profiles);
@@ -310,10 +310,10 @@ test("preflight resolves real paths and rechecks every callable before project e
 
 test("isolated Node replay is offline and detects output and trace regressions", async t => {
   const project = await fixture(t, `import { readFileSync } from 'node:fs';
-export function target(filename) { return { text: readFileSync(filename, 'utf8'), value: process.env.REPLAYLOCK_TEST_VALUE, random: Math.random(), now: Date.now() }; }
+export function target(filename) { return { text: readFileSync(filename, 'utf8'), value: process.env.STILLHOLDS_TEST_VALUE, random: Math.random(), now: Date.now() }; }
 `);
   const data = path.join(project, "data.txt"); await writeFile(data, "recorded file");
-  const previous = process.env.REPLAYLOCK_TEST_VALUE; process.env.REPLAYLOCK_TEST_VALUE = "recorded env";
+  const previous = process.env.STILLHOLDS_TEST_VALUE; process.env.STILLHOLDS_TEST_VALUE = "recorded env";
   const captures = [], blocks = [];
   configureDevRuntime({ onObservation: entry => captures.push(entry), onBlock: entry => blocks.push(entry) });
   try {
@@ -322,7 +322,7 @@ export function target(filename) { return { text: readFileSync(filename, 'utf8')
     assert.equal(transformed.targets.length, 1, JSON.stringify(transformed.diagnostics));
     const module = await import(`data:text/javascript;base64,${Buffer.from(transformed.code).toString("base64")}`);
     module.target(data);
-  } finally { configureDevRuntime(undefined); if (previous === undefined) delete process.env.REPLAYLOCK_TEST_VALUE; else process.env.REPLAYLOCK_TEST_VALUE = previous; }
+  } finally { configureDevRuntime(undefined); if (previous === undefined) delete process.env.STILLHOLDS_TEST_VALUE; else process.env.STILLHOLDS_TEST_VALUE = previous; }
   assert.deepEqual(blocks, []); assert.equal(captures.length, 1);
   const artifact = toDevCase(createDevCandidate(captures[0], digest, profiles.node));
   await rm(data); // A native filesystem read would now throw.
@@ -336,7 +336,7 @@ export function target(filename) { return { text: readFileSync(filename, 'utf8')
   await writeFile(sourcePath, source.replace("random: Math.random()", "random: Date.now()"));
   const traceDrift = runVerify(project, [artifact]);
   assert.equal(traceDrift.status, 1, output(traceDrift));
-  assert.deepEqual(await readdir(path.join(project, ".replaylock/verify")), []);
+  assert.deepEqual(await readdir(path.join(project, ".stillholds/verify")), []);
 });
 
 test("isolated replay respects tolerance and throw completions, and invokes private and stateless nested handles", async t => {
@@ -359,7 +359,7 @@ test("browser replay uses Chromium in a separate realm", async t => {
   assert.equal(result.status, 0, output(result));
 });
 
-test("browser replay runs on ReplayLock's own Vitest when the application has its own", async t => {
+test("browser replay runs on StillHolds' own Vitest when the application has its own", async t => {
   const project = await fixture(t, `export function target(value) { return value + Math.random(); }`);
   // Applications commonly depend on another Vitest version; replay must not load it.
   const appVitest = path.join(project, "node_modules/vitest");
@@ -397,7 +397,7 @@ test("per-observation runtime profiles retain provenance without hiding same-gen
 
 test("project limits include legacy cases and candidate persistence never produces unreadable oversized JSON", async t => {
   const project = await fixture(t);
-  const directory = path.join(project, ".replaylock/cases"); await mkdir(directory, { recursive: true });
+  const directory = path.join(project, ".stillholds/cases"); await mkdir(directory, { recursive: true });
   await Promise.all(Array.from({ length: 1000 }, (_, index) => writeFile(path.join(directory, `legacy-${index}.json`), '{"schemaVersion":1}')));
   const result = await persistDevObservations(project, [observation()], digest, profiles);
   assert.equal(result.blocks[0].code, "PROJECT_LIMIT"); assert.deepEqual(await pendingFiles(project), []);
@@ -418,17 +418,17 @@ test("schema boundaries reject accessors and proxies without invoking them", () 
 test("browser adapters load and roundtrip in the browser realm before callable execution", async t => {
   const project = await fixture(t, `export function target(value) { return value; }`);
   await writeFile(path.join(project, "src/amount.mjs"), `export class Amount { constructor(value) { this.value = value; } }`);
-  const config = `import { defineReplayLock, defineValueAdapter } from 'replaylock';
+  const config = `import { defineStillHolds, defineValueAdapter } from 'stillholds';
 import { Amount } from './src/amount.mjs';
-export default defineReplayLock({ valueAdapters: [defineValueAdapter({ id: 'amount', version: 1, type: Amount,
+export default defineStillHolds({ valueAdapters: [defineValueAdapter({ id: 'amount', version: 1, type: Amount,
   serialize(value) { if (!(value instanceof Amount)) throw new Error('wrong realm'); return value.value; },
   deserialize(value) { return new Amount(value); }
 })] });`;
-  await writeFile(path.join(project, "replaylock.config.mjs"), config);
+  await writeFile(path.join(project, "stillholds.config.mjs"), config);
   const adapted = { kind: "adapted", adapterId: "amount", version: 1, payload: encodeDevValue(7) };
   const artifact = toDevCase(candidate({ environment: "browser", trace: [], arguments: { kind: "array", items: [adapted] }, completion: { kind: "return", value: adapted } }));
   const verified = runVerify(project, [artifact]); assert.equal(verified.status, 0, output(verified));
-  await writeFile(path.join(project, "replaylock.config.mjs"), config.replace("new Amount(value)", "new Amount(value + 1)"));
+  await writeFile(path.join(project, "stillholds.config.mjs"), config.replace("new Amount(value)", "new Amount(value + 1)"));
   const invalid = runVerify(project, [artifact]); assert.equal(invalid.status, 2, output(invalid));
   assert.match(output(invalid), /VALUE_ADAPTER_ROUND_TRIP_MISMATCH/);
 });
@@ -439,7 +439,7 @@ test("Vite aliases and custom transforms survive replay while live capture plugi
   await writeFile(path.join(project, "vite.config.mjs"), `export default {
     resolve: { alias: { '@source': ${JSON.stringify(path.join(project, "src"))} } },
     plugins: [
-      { name: 'replaylock:dev', config() { throw new Error('capture plugin must not run'); } },
+      { name: 'stillholds:dev', config() { throw new Error('capture plugin must not run'); } },
       { name: 'fixture-transform', enforce: 'post', transform(code,id) { if (id.endsWith('/offset.mjs')) return code.replace('offset = 1', 'offset = 2'); } }
     ]
   };`);
@@ -501,5 +501,5 @@ test("all V2 adapter profiles validate before an earlier callable can execute", 
   assert.equal(blocked.status, 2, output(blocked));
   assert.match(output(blocked), /VALUE_ADAPTER_MISSING/);
   await assert.rejects(readFile(marker), { code: "ENOENT" });
-  assert.deepEqual(await readdir(path.join(project, ".replaylock/verify")), []);
+  assert.deepEqual(await readdir(path.join(project, ".stillholds/verify")), []);
 });

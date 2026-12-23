@@ -13,19 +13,19 @@ npm run build
 # Pack into an existing directory; keep this exact tarball for validation.
 npm pack --pack-destination /absolute/path/fresh-artifacts
 node scripts/pilot-dev.mjs --phase final --pilot epic-stack \
-  --tarball /absolute/path/fresh-artifacts/replaylock-0.1.0.tgz \
+  --tarball /absolute/path/fresh-artifacts/stillholds-0.1.0.tgz \
   --output /absolute/path/fresh-artifacts/epic-pilot.json --keep-workspace
 ```
 
-Use the successful report's `pilots[0].diagnosticWorkspace` plus `/app/.replaylock/cases` as `--cases`. Check that its status is `passed`. The workspace can be moved intact; recorded historical command paths need not still exist. Preserve this report, tarball, and cases together. The older `pilot-dev.mjs --validate` command requires both public pilots, so it rejects a single-Epic report; the human workflow validates the single-Epic input explicitly.
+Use the successful report's `pilots[0].diagnosticWorkspace` plus `/app/.stillholds/cases` as `--cases`. Check that its status is `passed`. The workspace can be moved intact; recorded historical command paths need not still exist. Preserve this report, tarball, and cases together. The older `pilot-dev.mjs --validate` command requires both public pilots, so it rejects a single-Epic report; the human workflow validates the single-Epic input explicitly.
 
 Preparation can happen while the user is unavailable. It records the report byte digest, tarball byte digest, pinned repository/revision, and every accepted case ID, artifact byte digest, callable and realm. Case counts and per-callable counts must agree with the mutation report.
 
 ```sh
 node scripts/pilot-human-review.mjs --prepare \
   --pilot-report /absolute/path/fresh-artifacts/epic-pilot.json \
-  --tarball /absolute/path/fresh-artifacts/replaylock-0.1.0.tgz \
-  --cases /absolute/path/retained-workspace/app/.replaylock/cases \
+  --tarball /absolute/path/fresh-artifacts/stillholds-0.1.0.tgz \
+  --cases /absolute/path/retained-workspace/app/.stillholds/cases \
   --output /absolute/path/fresh-artifacts/human-session.json
 ```
 
@@ -35,8 +35,8 @@ The next action requires the user in an interactive terminal. Replace `USER_PART
 node scripts/pilot-human-review.mjs --review \
   --session /absolute/path/fresh-artifacts/human-session.json \
   --pilot-report /absolute/path/fresh-artifacts/epic-pilot.json \
-  --tarball /absolute/path/fresh-artifacts/replaylock-0.1.0.tgz \
-  --cases /absolute/path/retained-workspace/app/.replaylock/cases \
+  --tarball /absolute/path/fresh-artifacts/stillholds-0.1.0.tgz \
+  --cases /absolute/path/retained-workspace/app/.stillholds/cases \
   --participant USER_PARTICIPANT_ID --ceiling-ms USER_CHOSEN_MS \
   --output /absolute/path/fresh-artifacts/human-review.json
 ```
@@ -49,8 +49,8 @@ Both stdin and stdout must be TTYs; piped answers are refused. Interrupted or in
 node scripts/pilot-human-review.mjs --validate /absolute/path/fresh-artifacts/human-review.json \
   --session /absolute/path/fresh-artifacts/human-session.json \
   --pilot-report /absolute/path/fresh-artifacts/epic-pilot.json \
-  --tarball /absolute/path/fresh-artifacts/replaylock-0.1.0.tgz \
-  --cases /absolute/path/retained-workspace/app/.replaylock/cases
+  --tarball /absolute/path/fresh-artifacts/stillholds-0.1.0.tgz \
+  --cases /absolute/path/retained-workspace/app/.stillholds/cases
 ```
 
 Validation re-reads every original input and rejects digest drift, missing/extra cases, changed identities, missing/nonpositive timings, duplicate decisions, malformed participant/ceiling fields, unsupported fields, scripted mode, inconsistent totals and ceiling results. Review also rechecks input bytes before saving. To collect another session, choose new output filenames. The session/evidence schemas use `artifactKind` to distinguish them from scripted reports and require exact fields.

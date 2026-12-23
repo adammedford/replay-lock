@@ -23,11 +23,11 @@ const metadata = {
 };
 
 test("runtime keeps original arguments and records safe values, returns, and throws exactly once", async () => {
-  const session = await mkdtemp(path.join(os.tmpdir(), "replaylock-recording-runtime-"));
-  const previousDirectory = process.env.REPLAYLOCK_SESSION_DIR;
-  const previousToken = process.env.REPLAYLOCK_SESSION_TOKEN;
-  process.env.REPLAYLOCK_SESSION_DIR = session;
-  process.env.REPLAYLOCK_SESSION_TOKEN = token;
+  const session = await mkdtemp(path.join(os.tmpdir(), "stillholds-recording-runtime-"));
+  const previousDirectory = process.env.STILLHOLDS_SESSION_DIR;
+  const previousToken = process.env.STILLHOLDS_SESSION_TOKEN;
+  process.env.STILLHOLDS_SESSION_DIR = session;
+  process.env.STILLHOLDS_SESSION_TOKEN = token;
   try {
     const input = { array: [null, true, "plain", 42], record: { answer: 42 } };
     let calls = 0;
@@ -94,8 +94,8 @@ test("runtime keeps original arguments and records safe values, returns, and thr
     }));
     assert.deepEqual(forward, reverse);
   } finally {
-    restoreEnvironment("REPLAYLOCK_SESSION_DIR", previousDirectory);
-    restoreEnvironment("REPLAYLOCK_SESSION_TOKEN", previousToken);
+    restoreEnvironment("STILLHOLDS_SESSION_DIR", previousDirectory);
+    restoreEnvironment("STILLHOLDS_SESSION_TOKEN", previousToken);
     await rm(session, { recursive: true, force: true });
   }
 });
@@ -119,7 +119,7 @@ test("legacy raw records with canonical-looking kind fields remain ordinary valu
     completion: { kind: "return", value: { kind: "number", value: 4 } },
     sourceGraphDigest: metadata.sourceGraphDigest,
     runtimeProfile: {
-      node: "v22", vite: "8", vitest: "4", replaylock: "0.1.0",
+      node: "v22", vite: "8", vitest: "4", stillholds: "0.1.0",
       platform: process.platform, architecture: process.arch, timezone: "UTC", locale: "en",
     },
   });
@@ -129,11 +129,11 @@ test("legacy raw records with canonical-looking kind fields remain ordinary valu
 });
 
 test("unsafe invocations become valueless blocks without losing unrelated safe candidates", async () => {
-  const session = await mkdtemp(path.join(os.tmpdir(), "replaylock-recording-unsafe-"));
-  const previousDirectory = process.env.REPLAYLOCK_SESSION_DIR;
-  const previousToken = process.env.REPLAYLOCK_SESSION_TOKEN;
-  process.env.REPLAYLOCK_SESSION_DIR = session;
-  process.env.REPLAYLOCK_SESSION_TOKEN = token;
+  const session = await mkdtemp(path.join(os.tmpdir(), "stillholds-recording-unsafe-"));
+  const previousDirectory = process.env.STILLHOLDS_SESSION_DIR;
+  const previousToken = process.env.STILLHOLDS_SESSION_TOKEN;
+  process.env.STILLHOLDS_SESSION_DIR = session;
+  process.env.STILLHOLDS_SESSION_TOKEN = token;
   const secret = "never-durable-secret-value";
   let invocations = 0;
   try {
@@ -178,35 +178,35 @@ test("unsafe invocations become valueless blocks without losing unrelated safe c
     assert.equal(durableContents.some((contents) => contents.includes(secret)), false);
     assert.equal(durableContents.some((contents) => contents.includes("ghp_property_name")), false);
   } finally {
-    restoreEnvironment("REPLAYLOCK_SESSION_DIR", previousDirectory);
-    restoreEnvironment("REPLAYLOCK_SESSION_TOKEN", previousToken);
+    restoreEnvironment("STILLHOLDS_SESSION_DIR", previousDirectory);
+    restoreEnvironment("STILLHOLDS_SESSION_TOKEN", previousToken);
     await rm(session, { recursive: true, force: true });
   }
 });
 
 test("Vite recording is hashbang-safe, collision-free, analysis-gated, and behavior-transparent", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-recording-vite-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-recording-vite-"));
   await cp(fixtureRoot, project, { recursive: true });
   await writeFile(path.join(project, "src", "calculation.js"), `#!/usr/bin/env node
 import { effectHelper, safeHelper } from "./helper.js";
-const __replaylockObserve = "application binding";
-/** @replaylock capture */
-export function safe(value) { return { binding: __replaylockObserve, nested: [value, true, null, "ok"] }; }
-/** @replaylock capture */
+const __stillholdsObserve = "application binding";
+/** @stillholds capture */
+export function safe(value) { return { binding: __stillholdsObserve, nested: [value, true, null, "ok"] }; }
+/** @stillholds capture */
 export function throws(value) { throw value; }
-/** @replaylock capture */
+/** @stillholds capture */
 export function effectful(value) { console.log(value); return value; }
-/** @replaylock capture */
+/** @stillholds capture */
 export function unknown(callback, value) { return callback(value); }
-/** @replaylock capture */
+/** @stillholds capture */
 export function safeImported(value) { return safeHelper(value); }
-/** @replaylock capture */
+/** @stillholds capture */
 export function effectImported(value) { return effectHelper(value); }
 function addThree(value) { return value + 3; }
 function addFour(value) { return value + 4; }
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed local dispatch contract
+ * @stillholds capture
+ * @stillholds assume-pure reviewed local dispatch contract
  */
 export function assumed(flag, value) { return (flag ? addThree : addFour)(value); }
 export function unannotated(value) { return value + 1; }
@@ -232,7 +232,7 @@ test("natural behavior", () => {
 `);
   const nodeModules = path.join(project, "node_modules");
   await mkdir(nodeModules);
-  await symlink(root, path.join(nodeModules, "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(root, path.join(nodeModules, "stillholds"), process.platform === "win32" ? "junction" : "dir");
   try {
     const result = spawnSync(process.execPath, [cliPath, "record", "--", process.execPath, vitestPath, "run", "--config", "vitest.config.ts"], {
       cwd: project,
@@ -244,7 +244,7 @@ test("natural behavior", () => {
     assert.equal(result.status, 2, output);
     assert.match(output, /KNOWN_EFFECT src\/calculation\.js#effectful|KNOWN_EFFECT src\/calculation\.js:\d+:/);
     assert.match(output, /UNKNOWN_EFFECT src\/calculation\.js:/);
-    const pendingDirectory = path.join(project, ".replaylock", "observations", "pending");
+    const pendingDirectory = path.join(project, ".stillholds", "observations", "pending");
     const pendingFiles = (await readdir(pendingDirectory)).filter((name) => name.endsWith(".json")).sort();
     assert.equal(pendingFiles.length, 4);
     const candidates = await Promise.all(pendingFiles.map(async (filename) => JSON.parse(await readFile(path.join(pendingDirectory, filename), "utf8"))));
@@ -261,7 +261,7 @@ test("natural behavior", () => {
     const explicitlyReviewedShape = toCaseArtifact(parseCandidate(JSON.stringify(assumedCandidate)));
     assert.deepEqual(explicitlyReviewedShape.eligibility.assumption, assumedCandidate.eligibility.assumption);
     assert.equal(candidates.some((candidate) => candidate.locator.exportName === "unannotated"), false);
-    assert.deepEqual(await entriesOrEmpty(path.join(project, ".replaylock", "cases")), []);
+    assert.deepEqual(await entriesOrEmpty(path.join(project, ".stillholds", "cases")), []);
   } finally {
     await rm(project, { recursive: true, force: true });
   }
@@ -278,8 +278,8 @@ function restoreEnvironment(name, value) {
 
 function scrubbedEnvironment() {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return environment;
 }
 

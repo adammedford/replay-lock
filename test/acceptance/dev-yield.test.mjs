@@ -23,7 +23,7 @@ const realms = ["node", "browser"];
 const locator = (value) => `${value.module}#${value.namePath.join(".")}`;
 
 function materialize(t, name) {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), `replaylock-yield-${name}-`)));
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), `stillholds-yield-${name}-`)));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   cpSync(path.join(fixtures, name, "project"), root, { recursive: true });
   if (existsSync(path.join(fixtures, name, "packages"))) cpSync(path.join(fixtures, name, "packages"), path.join(root, "node_modules"), { recursive: true });
@@ -121,7 +121,7 @@ test("this repository's own code meets its eligibility floor", () => {
 });
 
 test("the blocker report excludes only unsupported constructs from the unlock plan", (t) => {
-  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "replaylock-yield-shapes-")));
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "stillholds-yield-shapes-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(path.join(root, "src"));
   writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "shapes", type: "module" }));

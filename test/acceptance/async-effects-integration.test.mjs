@@ -19,8 +19,8 @@ async function callback(fn, value) {
 }
 
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed indirect async dispatch
+ * @stillholds capture
+ * @stillholds assume-pure reviewed indirect async dispatch
  */
 export async function asyncAssumed(value) {
   return await callback((input) => input + 1, value);
@@ -37,9 +37,9 @@ test("natural async assumed behavior", async () => {
     assert.equal(recorded.status, 0, out(recorded));
     assert.match(out(recorded), /Recorded 1 candidate\(s\)/);
 
-    const pending = await jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
+    const pending = await jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
     assert.equal(pending.length, 1);
-    const candidate = JSON.parse(await readFile(path.join(project, ".replaylock", "observations", "pending", pending[0]), "utf8"));
+    const candidate = JSON.parse(await readFile(path.join(project, ".stillholds", "observations", "pending", pending[0]), "utf8"));
     assert.equal(candidate.eligibility.basis, "assumption");
     assert.equal(candidate.eligibility.assumption?.reason, "reviewed indirect async dispatch");
     assert.match(candidate.eligibility.assumption?.fingerprint ?? "", /^sha256:[a-f0-9]{64}$/);
@@ -61,17 +61,17 @@ test("a trusted-package export reached through await surfaces catalog evidence e
   const project = await baseProject();
   await installLeftPadFixture(project, "1.2.3");
   await writeFile(path.join(project, "package-lock.json"), JSON.stringify({
-    name: "replaylock-core-fixture",
+    name: "stillholds-core-fixture",
     lockfileVersion: 3,
     requires: true,
     packages: {
-      "": { name: "replaylock-core-fixture" },
+      "": { name: "stillholds-core-fixture" },
       "node_modules/left-pad-fixture": { version: "1.2.3" },
     },
   }, null, 2));
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock } from "replaylock";
-export default defineReplayLock({
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds } from "stillholds";
+export default defineStillHolds({
   trustedPackages: [{ package: "left-pad-fixture", exports: [{ export: "pad", versions: "^1.0.0" }] }],
 });
 `);
@@ -82,7 +82,7 @@ async function helper(value) {
   return pad(value, 4);
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export async function asyncTrusted(value) {
   return await helper(value);
 }
@@ -103,9 +103,9 @@ test("natural async trusted behavior", async () => {
     assert.match(out(reviewed), /Eligibility basis: catalog/);
     assert.match(out(reviewed), /Trusted package calls: left-pad-fixture#pad@1\.2\.3/);
 
-    const caseFiles = await jsonFiles(path.join(project, ".replaylock", "cases"));
+    const caseFiles = await jsonFiles(path.join(project, ".stillholds", "cases"));
     assert.equal(caseFiles.length, 1);
-    const artifact = JSON.parse(await readFile(path.join(project, ".replaylock", "cases", caseFiles[0]), "utf8"));
+    const artifact = JSON.parse(await readFile(path.join(project, ".stillholds", "cases", caseFiles[0]), "utf8"));
     assert.equal(artifact.eligibility.basis, "catalog");
     assert.deepEqual(artifact.eligibility.packageTrust, [
       { package: "left-pad-fixture", export: "pad", matchedVersion: "1.2.3", unpinned: false },
@@ -124,10 +124,10 @@ test("async effect propagation integration marker", () => {
 });
 
 async function baseProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-async-effects-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-async-effects-"));
   await cp(fixture, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(root, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(root, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   return project;
 }
 
@@ -150,8 +150,8 @@ function record(project) {
 
 function run(project, arguments_, input) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cli, ...arguments_], {
     cwd: project, encoding: "utf8", env: environment, input, timeout: 30_000,
   });

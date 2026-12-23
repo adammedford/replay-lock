@@ -22,7 +22,7 @@ const runtimeProfile = {
   node: "v22.0.0",
   vite: "8.0.0",
   vitest: "4.0.0",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -138,7 +138,7 @@ test("observation-scoped blocks are non-fatal to an otherwise clean session", as
   assert.equal(observationBlocksAreNonFatal(partial), false,
     "positive control: incomplete session data retains Issue 11 partial semantics");
 
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-candidate-block-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-candidate-block-"));
   try {
     await writeFile(path.join(project, "package-lock.json"), "{}\n");
     await writeCaptureTargets(project, ["private"]);
@@ -147,8 +147,8 @@ test("observation-scoped blocks are non-fatal to an otherwise clean session", as
     await writeFile(child, `
 import { mkdir, writeFile } from "node:fs/promises";
 import { registerSessionWorker } from ${JSON.stringify(sessionUrl)};
-const directory = process.env.REPLAYLOCK_SESSION_DIR;
-const token = process.env.REPLAYLOCK_SESSION_TOKEN;
+const directory = process.env.STILLHOLDS_SESSION_DIR;
+const token = process.env.STILLHOLDS_SESSION_TOKEN;
 await mkdir(directory, { recursive: true });
 await writeFile(directory + "/handshake.json", JSON.stringify({ token }) + "\\n");
 const worker = registerSessionWorker(directory, token, "blocked-worker");
@@ -166,7 +166,7 @@ worker.close();
     assert.equal(result.status, 0, output);
     assert.match(output, /Recorded 0 candidate\(s\)/);
     assert.match(output, /Blocked 1 observation\(s\)/);
-    assert.doesNotMatch(output, /REPLAYLOCK_FAILURE/);
+    assert.doesNotMatch(output, /STILLHOLDS_FAILURE/);
   } finally {
     await rm(project, { recursive: true, force: true });
   }
@@ -174,12 +174,12 @@ worker.close();
 
 test("within-session completion conflicts remove stale pending CLI candidates and retain unrelated safe candidates", async () => {
   for (const completions of [[2, 3], [3, 2]]) {
-    const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-nondeterminism-cli-"));
+    const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-nondeterminism-cli-"));
     try {
       await writeFile(path.join(project, "package-lock.json"), "{}\n");
       await writeCaptureTargets(project, ["unstable", "safe"]);
       const old = makeCandidate("unstable", [1], 99);
-      const pendingDirectory = path.join(project, ".replaylock", "observations", "pending");
+      const pendingDirectory = path.join(project, ".stillholds", "observations", "pending");
       await mkdir(pendingDirectory, { recursive: true });
       await writeFile(path.join(pendingDirectory, `${old.caseId}.json`), artifactJson(old));
       const child = path.join(project, "record-observations.mjs");
@@ -192,8 +192,8 @@ test("within-session completion conflicts remove stale pending CLI candidates an
       await writeFile(child, `
 import { mkdir, writeFile } from "node:fs/promises";
 import { registerSessionWorker } from ${JSON.stringify(sessionUrl)};
-const directory = process.env.REPLAYLOCK_SESSION_DIR;
-const token = process.env.REPLAYLOCK_SESSION_TOKEN;
+const directory = process.env.STILLHOLDS_SESSION_DIR;
+const token = process.env.STILLHOLDS_SESSION_TOKEN;
 await mkdir(directory, { recursive: true });
 await writeFile(directory + "/handshake.json", JSON.stringify({ token }) + "\\n");
 const worker = registerSessionWorker(directory, token, "candidate-worker");
@@ -213,7 +213,7 @@ worker.close();
       assert.equal(pending.length, 1);
       const retained = JSON.parse(await readFile(path.join(pendingDirectory, pending[0]), "utf8"));
       assert.equal(retained.locator.exportName, "safe");
-      const blockedPath = path.join(project, ".replaylock", "observations", "blocked", `${old.caseId}.json`);
+      const blockedPath = path.join(project, ".stillholds", "observations", "blocked", `${old.caseId}.json`);
       const durableBlock = JSON.parse(await readFile(blockedPath, "utf8"));
       assert.deepEqual(Object.keys(durableBlock.block).sort(), ["caseId", "code", "locator"]);
       assert.equal(JSON.stringify(durableBlock).includes("completion"), false);
@@ -253,7 +253,7 @@ async function writeCaptureTargets(project, exportNames) {
   const sourceDirectory = path.join(project, "src");
   await mkdir(sourceDirectory, { recursive: true });
   const source = exportNames.map((exportName) =>
-    `/** @replaylock capture */\nexport function ${exportName}(value: number): number { return value; }`,
+    `/** @stillholds capture */\nexport function ${exportName}(value: number): number { return value; }`,
   ).join("\n\n");
   await writeFile(path.join(sourceDirectory, "example.ts"), `${source}\n`);
 }

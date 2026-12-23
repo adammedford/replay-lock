@@ -10,7 +10,7 @@ import { generatedProgram, generatedIdiomProgram, evaluatePrograms, evaluateFaul
 export async function runConformance({seed,count=32,realm='both',family='core'}={}){
   if(!Number.isSafeInteger(count)||count<1||count>1000||seed!==undefined&&(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)||!['node','browser','both'].includes(realm)||!['core','idioms'].includes(family))throw Error('invalid conformance options');
   const generate=family==='idioms'?generatedIdiomProgram:generatedProgram;
-  const root=await mkdtemp(path.join(tmpdir(),'replaylock-conformance-'));
+  const root=await mkdtemp(path.join(tmpdir(),'stillholds-conformance-'));
   const programs=Array.from({length:seed===undefined?count:1},(_,i)=>generate(seed??i));
   let server,browser;
   try{
@@ -26,7 +26,7 @@ export async function runConformance({seed,count=32,realm='both',family='core'}=
       }
       const compiled=programs.map(p=>{const transform=cache.transform({root,id:path.join(root,'src',`${p.seed}.js`),code:p.code,options,environment,generation:'conformance',runtimeImport});return {...p,instrumented:transform.code,diagnostics:transform.diagnostics};});
       if(environment==='node'){
-        let id=0;const load=async code=>{const file=path.join(root,'.replaylock',`module-${id++}.mjs`);await mkdir(path.dirname(file),{recursive:true});await writeFile(file,code);return import(pathToFileURL(file).href);};
+        let id=0;const load=async code=>{const file=path.join(root,'.stillholds',`module-${id++}.mjs`);await mkdir(path.dirname(file),{recursive:true});await writeFile(file,code);return import(pathToFileURL(file).href);};
         result.realms.node={...await evaluatePrograms(compiled,api,load),faults:await evaluateFaults(api)};
       }else{
         const {chromium}=await import('playwright');browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.goto(runtimeImport.replace('/runtime','/'));
@@ -38,7 +38,7 @@ export async function runConformance({seed,count=32,realm='both',family='core'}=
   }catch(error){
     // Save the exact generated source for seed reruns; never record application data.
     const match=/seed=(\d+)/.exec(error.message);
-    if(match){const directory=path.resolve('.replaylock/conformance-failures');await mkdir(directory,{recursive:true});const program=programs.find(p=>p.seed===Number(match[1]));await writeFile(path.join(directory,`seed-${match[1]}.json`),JSON.stringify({program,error:error.message},null,2));}
+    if(match){const directory=path.resolve('.stillholds/conformance-failures');await mkdir(directory,{recursive:true});const program=programs.find(p=>p.seed===Number(match[1]));await writeFile(path.join(directory,`seed-${match[1]}.json`),JSON.stringify({program,error:error.message},null,2));}
     throw error;
   }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));await rm(root,{recursive:true,force:true});}
 }

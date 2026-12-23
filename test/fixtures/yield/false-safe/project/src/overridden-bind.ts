@@ -1,6 +1,6 @@
 const hostFunction = setTimeout;
 hostFunction.bind = function () {
-  Array.prototype.REPLAYLOCK_INTRINSIC_OVERRIDE = true;
+  Array.prototype.STILLHOLDS_INTRINSIC_OVERRIDE = true;
   return hostFunction;
 };
 const schedule = typeof setTimeout === "function" ? setTimeout.bind(globalThis) : undefined;

@@ -11,14 +11,14 @@ import { artifactJson, createCandidate, toCaseArtifact } from "../../dist/model.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cli = path.join(root, "dist", "cli.js");
 const reportScript = path.join(root, "examples", "github-actions", "report-verify-exit.sh");
-const workflowFile = path.join(root, "examples", "github-actions", "replaylock-verify.yml");
+const workflowFile = path.join(root, "examples", "github-actions", "stillholds-verify.yml");
 const digestA = `sha256:${"a".repeat(64)}`;
 const digestB = `sha256:${"b".repeat(64)}`;
 const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -32,7 +32,7 @@ test("report-verify-exit.sh writes a distinct summary line for each exit code an
     [2, /infrastructure or configuration failure/],
     [7, /infrastructure or configuration failure/],
   ]) {
-    const summary = path.join(os.tmpdir(), `replaylock-ci-summary-${code}-${Date.now()}`);
+    const summary = path.join(os.tmpdir(), `stillholds-ci-summary-${code}-${Date.now()}`);
     const result = spawnSync("bash", [reportScript, String(code)], {
       encoding: "utf8",
       env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
@@ -44,9 +44,9 @@ test("report-verify-exit.sh writes a distinct summary line for each exit code an
   }
 });
 
-test("the example workflow references its companion script and runs replaylock verify", async () => {
+test("the example workflow references its companion script and runs stillholds verify", async () => {
   const workflow = await readFile(workflowFile, "utf8");
-  assert.match(workflow, /npx replaylock verify/);
+  assert.match(workflow, /npx stillholds verify/);
   assert.match(workflow, /report-verify-exit\.sh/);
   assert.match(workflow, /pull_request/);
 });
@@ -78,7 +78,7 @@ test("repository and consumer workflows pin reviewed Actions and make their cach
 test("docs/ci.md documents all three exit codes and links the example", async () => {
   const doc = await readFile(path.join(root, "docs", "ci.md"), "utf8");
   for (const code of ["`0`", "`1`", "`2`"]) assert.match(doc, new RegExp(escape(code)));
-  assert.match(doc, /replaylock-verify\.yml/);
+  assert.match(doc, /stillholds-verify\.yml/);
   assert.match(doc, /Block the merge/);
 });
 
@@ -106,13 +106,13 @@ test("the required check runs full verification once with failure-only JUnit and
 });
 
 test("the full pipeline reports the correct distinct outcome for a passing and a seeded-regression fixture", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-ci-example-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-ci-example-"));
   try {
     await mkdir(path.join(project, "src"));
-    await mkdir(path.join(project, ".replaylock", "cases"), { recursive: true });
+    await mkdir(path.join(project, ".stillholds", "cases"), { recursive: true });
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "ci-example", private: true, type: "module" })}\n`);
     await writeFile(path.join(project, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3 })}\n`);
-    const originalSource = `/** @replaylock capture */
+    const originalSource = `/** @stillholds capture */
 export function calculate(left, right) {
   return left + right;
 }
@@ -128,13 +128,13 @@ export function calculate(left, right) {
       runtimeProfile,
     }, digestB);
     await writeFile(
-      path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`),
+      path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`),
       artifactJson(toCaseArtifact(candidate)),
     );
 
     const passing = spawnSync(process.execPath, [cli, "verify"], { cwd: project, encoding: "utf8", timeout: 30_000 });
     assert.equal(passing.status, 0, `${passing.stdout}${passing.stderr}`);
-    const passingSummary = path.join(os.tmpdir(), `replaylock-ci-fixture-pass-${Date.now()}`);
+    const passingSummary = path.join(os.tmpdir(), `stillholds-ci-fixture-pass-${Date.now()}`);
     const passingReport = spawnSync("bash", [reportScript, String(passing.status)], {
       encoding: "utf8",
       env: { ...process.env, GITHUB_STEP_SUMMARY: passingSummary },
@@ -146,7 +146,7 @@ export function calculate(left, right) {
     await writeFile(path.join(project, "src", "calculation.ts"), originalSource.replace("left + right", "left + right + 1"));
     const regressed = spawnSync(process.execPath, [cli, "verify"], { cwd: project, encoding: "utf8", timeout: 30_000 });
     assert.equal(regressed.status, 1, `${regressed.stdout}${regressed.stderr}`);
-    const regressedSummary = path.join(os.tmpdir(), `replaylock-ci-fixture-fail-${Date.now()}`);
+    const regressedSummary = path.join(os.tmpdir(), `stillholds-ci-fixture-fail-${Date.now()}`);
     const regressedReport = spawnSync("bash", [reportScript, String(regressed.status)], {
       encoding: "utf8",
       env: { ...process.env, GITHUB_STEP_SUMMARY: regressedSummary },

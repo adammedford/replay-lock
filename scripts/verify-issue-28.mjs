@@ -24,7 +24,7 @@ if (scenario === "all") {
 async function verifyDocs() {
   const readme = await readFile(path.join(root, "README.md"), "utf8");
   assert.match(readme, /## Scan/, "README must document the scan command");
-  assert.match(readme, /replaylock scan/, "README must show the scan command invocation");
+  assert.match(readme, /stillholds scan/, "README must show the scan command invocation");
   for (const code of ["SCAN_ELIGIBLE", "SCAN_NEEDS_REVIEW", "SCAN_INELIGIBLE", "SCAN_UNSUPPORTED_SHAPE", "SCAN_EXCLUDED"]) {
     assert.match(readme, new RegExp(code), `README must document ${code}`);
   }

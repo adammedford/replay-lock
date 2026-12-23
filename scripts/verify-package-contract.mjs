@@ -21,7 +21,7 @@ assert.deepEqual(packageJson.repository, {
 });
 assert.equal(packageJson.homepage, "https://github.com/adammedford/replay-lock#readme");
 assert.deepEqual(packageJson.bugs, { url: "https://github.com/adammedford/replay-lock/issues" });
-assert.equal(packageJson.bin.replaylock, "./dist/cli.js");
+assert.equal(packageJson.bin.stillholds, "./dist/cli.js");
 assert.equal(packageJson.exports["./vite"].default, "./dist/vite-plugin.js");
 assert.equal(packageJson.exports["./vite/runtime"].default, "./dist/runtime.js");
 for (const documentation of [
@@ -38,10 +38,10 @@ assert.match(license, /^MIT License\r?\n/, "the package must include its MIT lic
 assert.ok(license.includes("Copyright (c) 2026 Adam Medford"));
 assert.equal(packageJson.license, "MIT");
 assert.equal(lock.packages[""].license, "MIT");
-assert.ok(gitignore.includes(".replaylock/observations/"));
-assert.ok(gitignore.includes(".replaylock/verify/"));
-assert.ok(gitignore.includes(".replaylock/validate/"));
-assert.equal(gitignore.includes(".replaylock/"), false, "accepted cases must remain committable");
+assert.ok(gitignore.includes(".stillholds/observations/"));
+assert.ok(gitignore.includes(".stillholds/verify/"));
+assert.ok(gitignore.includes(".stillholds/validate/"));
+assert.equal(gitignore.includes(".stillholds/"), false, "accepted cases must remain committable");
 
 const expected = {
   "magic-string": "1.2.3",
@@ -69,11 +69,11 @@ assert.equal(build.status, 0, `${build.stdout}${build.stderr}`);
 const cli = await readFile(path.join(root, "dist", "cli.js"), "utf8");
 assert.ok(cli.startsWith("#!/usr/bin/env node"), "compiled CLI must retain its executable shebang");
 const plugin = await import(pathToFileURL(path.join(root, "dist", "vite-plugin.js")).href);
-assert.equal(typeof plugin.replaylock, "function");
-assert.equal(plugin.replaylock().name, "replaylock");
+assert.equal(typeof plugin.stillholds, "function");
+assert.equal(plugin.stillholds().name, "stillholds");
 const publicApi = await import(pathToFileURL(path.join(root, "dist", "index.js")).href);
-assert.equal(publicApi.REPLAYLOCK_VERSION, packageJson.version);
-assert.equal(typeof publicApi.defineReplayLock, "function");
+assert.equal(publicApi.STILLHOLDS_VERSION, packageJson.version);
+assert.equal(typeof publicApi.defineStillHolds, "function");
 assert.equal(typeof publicApi.defineValueAdapter, "function");
 
 console.log("package contract verified");

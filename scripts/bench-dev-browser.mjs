@@ -15,7 +15,7 @@ const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
 const metrics=['coldPageMs','navigationMs','visibleHmrMs'];
 const originalTitle='<h1 className="text-h1">Epic Notes Users</h1>';
 const changedTitle='<h1 className="text-h1">Epic Notes Users Benchmark</h1>';
-const pluginText=',replaylock({dev:true})';
+const pluginText=',stillholds({dev:true})';
 
 /** Validate the evidence shape before calculating overhead; a timeout is never a latency sample. */
 export function compareBrowserLatency(report,limits){
@@ -57,15 +57,15 @@ async function acceptsConnections(port){
 }
 async function manifestFor(root,port){
   try{
-    for(const name of await readdir(path.join(root,'.replaylock/dev'))){
+    for(const name of await readdir(path.join(root,'.stillholds/dev'))){
       if(!name.endsWith('.json'))continue;
-      const value=JSON.parse(await readFile(path.join(root,'.replaylock/dev',name),'utf8'));
+      const value=JSON.parse(await readFile(path.join(root,'.stillholds/dev',name),'utf8'));
       if(new URL(value.url).port===String(port)&&value.pid>0){try{process.kill(value.pid,0);return value;}catch{}}
     }
   }catch{}
 }
 async function control(manifest,operation){
-  const response=await fetch(`${manifest.url}__replaylock/${operation}`,{method:'POST',headers:{'Content-Type':'application/json','X-ReplayLock-Token':manifest.token},body:'{}',signal:AbortSignal.timeout(20000)});
+  const response=await fetch(`${manifest.url}__stillholds/${operation}`,{method:'POST',headers:{'Content-Type':'application/json','X-StillHolds-Token':manifest.token},body:'{}',signal:AbortSignal.timeout(20000)});
   const result=await response.json();if(!response.ok)throw Error(result.code);return result;
 }
 async function runOnce(root,mode,pair,configOriginal,routeOriginal){

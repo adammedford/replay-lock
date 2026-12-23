@@ -1,4 +1,4 @@
-# Contributing to ReplayLock
+# Contributing to StillHolds
 
 Start with a [GitHub issue](https://github.com/adammedford/replay-lock/issues) for a bug report or proposed change. Include the expected behavior, a minimal reproduction using synthetic data, and the relevant Node and dependency versions. For vulnerabilities, follow [the security policy](SECURITY.md) instead of posting details publicly.
 
@@ -23,9 +23,9 @@ npx playwright install chromium
 
 ## Making a change
 
-Keep changes focused on the originating issue and add regression coverage at the public behavior being changed. Preserve ReplayLock's `record → review → verify` contract: observe calls naturally, review every accepted behavior explicitly, and fail closed when replay is unsafe. Do not generate expected values by invoking a target solely to manufacture a recording.
+Keep changes focused on the originating issue and add regression coverage at the public behavior being changed. Preserve StillHolds' `record → review → verify` contract: observe calls naturally, review every accepted behavior explicitly, and fail closed when replay is unsafe. Do not generate expected values by invoking a target solely to manufacture a recording.
 
-Use synthetic inputs only. Pending observations and verification scratch files are ignored; reviewed cases under `.replaylock/cases/` are eligible for source control only after inspecting their complete contents. Never auto-accept recordings or commit credentials, customer data, or local execution logs.
+Use synthetic inputs only. Pending observations and verification scratch files are ignored; reviewed cases under `.stillholds/cases/` are eligible for source control only after inspecting their complete contents. Never auto-accept recordings or commit credentials, customer data, or local execution logs.
 
 Before submitting a pull request, run:
 
@@ -41,4 +41,4 @@ git diff --check
 
 Submit changes through a pull request targeting `main`, including for maintainer-authored changes. Link the issue, explain the behavior and safety implications, and include the commands and results used to verify the change. Keep the branch up to date and resolve review conversations before merging. Do not bypass required checks or push changes directly to `main`.
 
-ReplayLock uses the [MIT license](LICENSE). Keep license notices intact. The public source repository does not imply an npm release: `package.json` intentionally retains `"private": true`.
+StillHolds uses the [MIT license](LICENSE). Keep license notices intact. The public source repository does not imply an npm release: `package.json` intentionally retains `"private": true`.

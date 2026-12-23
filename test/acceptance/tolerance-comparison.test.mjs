@@ -18,7 +18,7 @@ const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -68,7 +68,7 @@ test("shared selection keeps explicit order and whitespace, defaults only change
 });
 
 test("review accepts a candidate with an explicit tolerance and the choice is visible in the persisted case", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-review-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-review-"));
   try {
     const candidate = makeCandidate("average", [1, 2], 1);
     await writePending(project, [candidate]);
@@ -87,7 +87,7 @@ test("review accepts a candidate with an explicit tolerance and the choice is vi
 });
 
 test("review rejects an invalid or missing epsilon rather than defaulting one", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-invalid-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-invalid-"));
   try {
     const candidate = makeCandidate("average", [1, 2], 1);
     await writePending(project, [candidate]);
@@ -151,13 +151,13 @@ test("the superseded whole-completion epsilon migrates only when one leaf makes 
 });
 
 test("verify passes a tolerant case within epsilon, fails one outside it, and still requires exact equality for non-numeric parts", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-verify-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-verify-"));
   try {
     await mkdir(path.join(project, "src"));
-    await mkdir(path.join(project, ".replaylock", "cases"), { recursive: true });
+    await mkdir(path.join(project, ".stillholds", "cases"), { recursive: true });
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "tolerance-fixture", private: true, type: "module" })}\n`);
     await writeFile(path.join(project, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3 })}\n`);
-    const sourceFor = (offset) => `/** @replaylock capture */
+    const sourceFor = (offset) => `/** @stillholds capture */
 export function summarize(value) {
   return { total: value + ${offset}, tag: "ok" };
 }
@@ -174,7 +174,7 @@ export function summarize(value) {
     }, digestB);
     const artifact = toArtifact(candidate);
     artifact.comparison = { kind: "tolerance", leaves: [{ path: ["total"], epsilon: 0.01 }] };
-    await writeFile(path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`), artifactJson(artifact));
+    await writeFile(path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`), artifactJson(artifact));
 
     await writeFile(path.join(project, "src", "calculation.ts"), sourceFor(0.005));
     const withinTolerance = runVerify(project);
@@ -187,7 +187,7 @@ export function summarize(value) {
 
     await writeFile(
       path.join(project, "src", "calculation.ts"),
-      `/** @replaylock capture */\nexport function summarize(value) {\n  return { total: value, tag: "different" };\n}\n`,
+      `/** @stillholds capture */\nexport function summarize(value) {\n  return { total: value, tag: "different" };\n}\n`,
     );
     const nonNumericMismatch = runVerify(project);
     assert.equal(nonNumericMismatch.status, 1, output(nonNumericMismatch));
@@ -198,26 +198,26 @@ export function summarize(value) {
 });
 
 test("an existing exact-comparison case is completely unaffected and needs no migration", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-exact-unaffected-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-exact-unaffected-"));
   try {
     await mkdir(path.join(project, "src"));
-    await mkdir(path.join(project, ".replaylock", "cases"), { recursive: true });
+    await mkdir(path.join(project, ".stillholds", "cases"), { recursive: true });
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "exact-fixture", private: true, type: "module" })}\n`);
     await writeFile(path.join(project, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3 })}\n`);
     await writeFile(
       path.join(project, "src", "calculation.ts"),
-      `/** @replaylock capture */\nexport function calculate(value) {\n  return value + 1;\n}\n`,
+      `/** @stillholds capture */\nexport function calculate(value) {\n  return value + 1;\n}\n`,
     );
     const candidate = makeCandidate("calculate", [4], 5);
     const artifact = toArtifact(candidate);
     assert.equal(artifact.comparison, "exact");
-    await writeFile(path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`), artifactJson(artifact));
+    await writeFile(path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`), artifactJson(artifact));
 
     assert.equal(runVerify(project).status, 0);
 
     await writeFile(
       path.join(project, "src", "calculation.ts"),
-      `/** @replaylock capture */\nexport function calculate(value) {\n  return value + 1.0000001;\n}\n`,
+      `/** @stillholds capture */\nexport function calculate(value) {\n  return value + 1.0000001;\n}\n`,
     );
     const regressed = runVerify(project);
     assert.equal(regressed.status, 1, output(regressed), "an exact case must not silently tolerate any drift");
@@ -230,13 +230,13 @@ test("an existing exact-comparison case is completely unaffected and needs no mi
 // completion, so an epsilon sized for a large-magnitude field silently admitted
 // changes in small siblings. `verify` reported a real regression as verified.
 test("an epsilon pinned to one leaf never widens a sibling", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-scope-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-scope-"));
   try {
     await mkdir(path.join(project, "src"));
-    await mkdir(path.join(project, ".replaylock", "cases"), { recursive: true });
+    await mkdir(path.join(project, ".stillholds", "cases"), { recursive: true });
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "scope-fixture", private: true, type: "module" })}\n`);
     await writeFile(path.join(project, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3 })}\n`);
-    const source = (totalCents, itemCount) => `/** @replaylock capture */
+    const source = (totalCents, itemCount) => `/** @stillholds capture */
 export function invoice() {
   return { totalCents: ${totalCents}, itemCount: ${itemCount} };
 }
@@ -255,7 +255,7 @@ export function invoice() {
     // An epsilon a reviewer would plausibly pick to absorb cent-level drift on
     // a 1,000,000-cent total -- far larger than the item count itself.
     artifact.comparison = { kind: "tolerance", leaves: [{ path: ["totalCents"], epsilon: 100 }] };
-    const casePath = path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`);
+    const casePath = path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`);
     await writeFile(casePath, artifactJson(artifact));
 
     // Drift at the named leaf is admitted.
@@ -274,7 +274,7 @@ export function invoice() {
 });
 
 test("review names the drifting leaf and pre-selects the one that actually changed", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-select-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-select-"));
   try {
     const candidate = makeCandidate("pair", [1], { alpha: 10, beta: 20 });
     await writePending(project, [candidate]);
@@ -298,11 +298,11 @@ test("review names the drifting leaf and pre-selects the one that actually chang
 });
 
 test("review refuses empty comma parts without accepting or changing the pending candidate", async t => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-empty-part-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-empty-part-"));
   t.after(() => rm(project, { recursive: true, force: true }));
   const candidate = makeCandidate("triple", [], { alpha: 10, beta: 20, gamma: 30 });
   await writePending(project, [candidate]);
-  const pendingPath = path.join(project, ".replaylock/observations/pending", `${candidate.caseId}.json`);
+  const pendingPath = path.join(project, ".stillholds/observations/pending", `${candidate.caseId}.json`);
   const before = await readFile(pendingPath, "utf8");
   for (const selection of ["1,", ",2", "1,,2", "1,  ,2"]) {
     const reviewed = runReview(project, `t\n${selection}\n0.5\n0.5\n0.5\n`);
@@ -315,12 +315,12 @@ test("review refuses empty comma parts without accepting or changing the pending
 });
 
 test("V1 review uses blank to tolerate only the changed nested leaf", async t => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-changed-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-changed-"));
   t.after(() => rm(project, { recursive: true, force: true }));
   const original = makeCandidate("pair", [], { "odd.key": [10, 20] });
   const replacement = { ...makeCandidate("pair", [], { "odd.key": [11, 20] }), replacesCaseId: original.caseId };
-  await mkdir(path.join(project, ".replaylock/cases"), { recursive: true });
-  await writeFile(path.join(project, ".replaylock/cases", `${original.caseId}.json`), artifactJson(toArtifact(original)));
+  await mkdir(path.join(project, ".stillholds/cases"), { recursive: true });
+  await writeFile(path.join(project, ".stillholds/cases", `${original.caseId}.json`), artifactJson(toArtifact(original)));
   await writePending(project, [replacement]);
   const reviewed = runReview(project, "t\n\n0.5\n");
   assert.equal(reviewed.status, 0, output(reviewed));
@@ -351,7 +351,7 @@ function toArtifact(candidate) {
 }
 
 async function writePending(project, candidates) {
-  const directory = path.join(project, ".replaylock", "observations", "pending");
+  const directory = path.join(project, ".stillholds", "observations", "pending");
   await mkdir(directory, { recursive: true });
   for (const candidate of candidates) {
     await writeFile(path.join(directory, `${candidate.caseId}.json`), artifactJson(candidate));
@@ -367,11 +367,11 @@ function runVerify(project) {
 }
 
 async function pendingFiles(project) {
-  return jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
+  return jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
 }
 
 async function caseArtifacts(project) {
-  const directory = path.join(project, ".replaylock", "cases");
+  const directory = path.join(project, ".stillholds", "cases");
   const filenames = await jsonFiles(directory);
   return Promise.all(filenames.map(async (filename) => JSON.parse(await readFile(path.join(directory, filename), "utf8"))));
 }

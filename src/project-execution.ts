@@ -72,7 +72,7 @@ export async function validateProjectAdapters(
   // loads successfully and reports only that the probe adapter is missing.
   const probe = {
     kind: "adapted",
-    adapterId: "!replaylock-configuration-probe!",
+    adapterId: "!stillholds-configuration-probe!",
     version: 1,
     payload: { kind: "null" },
   };
@@ -101,7 +101,7 @@ export interface PackageCatalogResolution {
 }
 
 /**
- * Load `replaylock.config.ts` through the same Vite SSR path used for value
+ * Load `stillholds.config.ts` through the same Vite SSR path used for value
  * adapters (project config imports may use `.js` specifiers that resolve to
  * `.ts` sources, which plain Node import() cannot follow) and build the
  * resolved trusted-package catalog from it.
@@ -113,7 +113,7 @@ export async function resolveProjectPackageCatalog(
   const configurationPath = await findProjectConfiguration(root);
   if (!configurationPath) return { ok: true, catalog: emptyPackageCatalog };
 
-  const directory = path.join(root, ".replaylock", "catalog", randomUUID());
+  const directory = path.join(root, ".stillholds", "catalog", randomUUID());
   const outputPath = path.join(directory, "result.json");
   const runnerPath = path.join(directory, "runner.mjs");
   const packageCatalogUrl = new URL("./package-catalog.js", import.meta.url).href;
@@ -151,7 +151,7 @@ export async function resolveProjectPackageCatalog(
     // the project config can exceed the budget on a cold or large project, and
     // reporting that as TRUSTED_PACKAGE_REGISTRY_FAILED blamed the user's config
     // for what is a machine-speed problem. Raise it with
-    // REPLAYLOCK_VALIDATION_TIMEOUT_MS.
+    // STILLHOLDS_VALIDATION_TIMEOUT_MS.
     if (outcome === "timeout") return { ok: false, code: "TRUSTED_PACKAGE_VALIDATION_TIMEOUT" };
     if (outcome !== "success") return { ok: false, code: "TRUSTED_PACKAGE_REGISTRY_FAILED" };
     const parsed = JSON.parse(await readFile(outputPath, "utf8")) as unknown;
@@ -170,7 +170,7 @@ export function describePackageCatalogFailure(resolution: PackageCatalogResoluti
   const code = resolution.code ?? "TRUSTED_PACKAGE_REGISTRY_FAILED";
   const detail = resolution.detailCode ? ` ${resolution.detailCode}` : "";
   const reason = code === "TRUSTED_PACKAGE_VALIDATION_TIMEOUT"
-    ? "trusted-package catalog validation did not finish in time; raise REPLAYLOCK_VALIDATION_TIMEOUT_MS"
+    ? "trusted-package catalog validation did not finish in time; raise STILLHOLDS_VALIDATION_TIMEOUT_MS"
     : "project trusted-package catalog is invalid";
   return `TRUSTED_PACKAGE_INVALID ${code}${detail}: ${reason}`;
 }
@@ -217,8 +217,8 @@ export async function replayAcceptedCases(options: {
   root: string;
   cases: readonly CaseArtifact[];
 }): Promise<AcceptedCaseReplay> {
-  const directory = path.join(options.root, ".replaylock", "verify", randomUUID());
-  const harnessPath = path.join(directory, "replaylock.verify.test.ts");
+  const directory = path.join(options.root, ".stillholds", "verify", randomUUID());
+  const harnessPath = path.join(directory, "stillholds.verify.test.ts");
   const configPath = path.join(directory, "vitest.config.mjs");
   const behavioralFailurePath = path.join(directory, "behavioral-failures");
   const projectConfiguration = await findProjectConfiguration(options.root);
@@ -260,7 +260,7 @@ export async function replayAcceptedCases(options: {
     if (outcome.code !== 0) {
       // No marker means the harness never reached a comparison, so this is not a
       // behavioral result. The most common cause is a module that will not load
-      // under the isolated config, which is easy to mistake for a ReplayLock bug.
+      // under the isolated config, which is easy to mistake for a StillHolds bug.
       return (await readTextIfPresent(behavioralFailurePath)) === undefined
         ? { status: "infrastructure-failure", diagnostic: ISOLATED_REPLAY_DIAGNOSTIC }
         : { status: "behavioral-failure" };
@@ -286,7 +286,7 @@ async function validateAdapterDocuments(
   if (documents.length === 0 || !documents.some(containsAdaptedNode)) {
     return documents.map(() => ({ ok: true }));
   }
-  const directory = path.join(root, ".replaylock", "validate", randomUUID());
+  const directory = path.join(root, ".stillholds", "validate", randomUUID());
   const inputPath = path.join(directory, "input.json");
   const outputPath = path.join(directory, "result.json");
   const runnerPath = path.join(directory, "runner.mjs");
@@ -374,7 +374,7 @@ const DEFAULT_VALIDATION_TIMEOUT_MS = 5_000;
  * slow machine can raise it rather than fail the whole command.
  */
 function validationTimeoutMs(): number {
-  const configured = Number(process.env.REPLAYLOCK_VALIDATION_TIMEOUT_MS);
+  const configured = Number(process.env.STILLHOLDS_VALIDATION_TIMEOUT_MS);
   return Number.isFinite(configured) && configured > 0
     ? Math.min(configured, 600_000)
     : DEFAULT_VALIDATION_TIMEOUT_MS;
@@ -410,13 +410,13 @@ function runValidatorProcess(
 
 function sanitizedEnvironment(kind: "recording" | "replay"): NodeJS.ProcessEnv {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   if (kind === "replay") {
-    environment.REPLAYLOCK_CLI_PID = String(process.pid);
+    environment.STILLHOLDS_CLI_PID = String(process.pid);
     environment.VITEST = "true";
   } else {
-    delete environment.REPLAYLOCK_CLI_PID;
+    delete environment.STILLHOLDS_CLI_PID;
     delete environment.VITEST;
   }
   return environment;
@@ -486,7 +486,7 @@ function verificationHarness(
     const exportName = JSON.stringify(artifact.locator.exportName);
     const comparisonMode = JSON.stringify(artifact.comparison);
     const locator = `${artifact.locator.module}#${artifact.locator.exportName}`;
-    return `test(${JSON.stringify(`ReplayLock ${artifact.caseId}`)}, async () => {
+    return `test(${JSON.stringify(`StillHolds ${artifact.caseId}`)}, async () => {
   const decodedArguments = decodeCanonicalValue(${canonicalArguments}, valueAdapterRegistry);
   if (!Array.isArray(decodedArguments)) throw new Error("CASE_SCHEMA_UNSUPPORTED: canonical arguments did not decode to an array");
   let completion;
@@ -540,12 +540,12 @@ function verificationHarness(
     `import { decodeCanonicalValue } from ${JSON.stringify(canonicalModuleUrl)};`,
     `import { createValueAdapterRegistry, emptyValueAdapterRegistry } from ${JSON.stringify(adaptersModuleUrl)};`,
     ...(projectConfiguration
-      ? [`import replaylockConfiguration from ${JSON.stringify(relativeModuleSpecifier(harnessDirectory, projectConfiguration))};`]
+      ? [`import stillholdsConfiguration from ${JSON.stringify(relativeModuleSpecifier(harnessDirectory, projectConfiguration))};`]
       : []),
     ...imports,
     "",
     projectConfiguration
-      ? `const valueAdapterRegistry = createValueAdapterRegistry(replaylockConfiguration);`
+      ? `const valueAdapterRegistry = createValueAdapterRegistry(stillholdsConfiguration);`
       : `const valueAdapterRegistry = emptyValueAdapterRegistry;`,
     `const behavioralFailurePath = ${JSON.stringify(behavioralFailurePath)};`,
     // The marker is appended before the detail string is built. Detail

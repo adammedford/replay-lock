@@ -13,7 +13,7 @@ const calculationSource = `export function pureUntagged(value: number): number {
   return value + 1;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function pureTagged(value: number): number {
   return value * 2;
 }
@@ -23,7 +23,7 @@ export function effectfulUntagged(value: number): number {
   return value;
 }
 
-/** @replaylock exclude reads the system clock */
+/** @stillholds exclude reads the system clock */
 export function excludedFn(): number {
   return Date.now();
 }
@@ -37,8 +37,8 @@ export default function defaultFn(value: number): number {
 }
 
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed dispatch
+ * @stillholds capture
+ * @stillholds assume-pure reviewed dispatch
  */
 export function assumedFn(callback: (value: number) => number, value: number): number {
   return callback(value);
@@ -50,7 +50,7 @@ export function indirectDispatch(callback: (value: number) => number, value: num
 `;
 
 test("scan reports eligibility for every exported function, annotated or not, without executing tests or writing state", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-scan-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-scan-"));
   try {
     await mkdir(path.join(project, "src"));
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "scan-fixture", private: true, type: "module" })}\n`);
@@ -71,14 +71,14 @@ test("scan reports eligibility for every exported function, annotated or not, wi
     assert.match(text, /SCAN_NEEDS_REVIEW src\/calculation\.ts:\d+:\d+: indirectDispatch \(UNKNOWN_CALL\)/);
     assert.match(text, /Scanned 8 exported function\(s\): 3 eligible, 1 needs-review, 1 ineligible, 2 unsupported-shape, 1 excluded/);
 
-    assert.deepEqual(await entriesOrEmpty(path.join(project, ".replaylock")), []);
+    assert.deepEqual(await entriesOrEmpty(path.join(project, ".stillholds")), []);
   } finally {
     await rm(project, { recursive: true, force: true });
   }
 });
 
 test("scan exits 0 on a project with zero eligible functions and requires no Vite or Vitest configuration", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-scan-empty-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-scan-empty-"));
   try {
     await mkdir(path.join(project, "src"));
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "scan-empty-fixture", private: true, type: "module" })}\n`);
@@ -99,11 +99,11 @@ test("scan exits 0 on a project with zero eligible functions and requires no Vit
 
 // Regression: effect analysis stopped at every nested function boundary, so an
 // effect written inside a callback surfaced only as the enclosing higher-order
-// call being unresolvable -- an UNKNOWN_CALL, which `@replaylock assume-pure`
+// call being unresolvable -- an UNKNOWN_CALL, which `@stillholds assume-pure`
 // is allowed to discharge. A refuting effect must refute wherever it is written,
 // otherwise moving it one closure deep silently defeats the assertion.
 test("an effect inside a nested callback refutes exactly like the same effect written directly", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-scan-nested-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-scan-nested-"));
   try {
     await mkdir(path.join(project, "src"));
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "nested-fixture", private: true, type: "module" })}\n`);
@@ -111,16 +111,16 @@ test("an effect inside a nested callback refutes exactly like the same effect wr
     await writeFile(
       path.join(project, "src", "calculation.ts"),
       `/**
- * @replaylock capture
- * @replaylock assume-pure reviewed: asserted pure
+ * @stillholds capture
+ * @stillholds assume-pure reviewed: asserted pure
  */
 export function directRandom(value: number): number {
   return value + Math.random();
 }
 
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed: asserted pure
+ * @stillholds capture
+ * @stillholds assume-pure reviewed: asserted pure
  */
 export function nestedRandom(values: number[]): number[] {
   return values.map((value) => value + Math.random());
@@ -137,7 +137,7 @@ export function nestedRandom(values: number[]): number[] {
     const record = spawnSync(process.execPath, [cliPath, "record", "--", process.execPath, "-e", ""], {
       cwd: project,
       encoding: "utf8",
-      env: { ...process.env, REPLAYLOCK_SESSION_DIR: undefined, REPLAYLOCK_SESSION_TOKEN: undefined },
+      env: { ...process.env, STILLHOLDS_SESSION_DIR: undefined, STILLHOLDS_SESSION_TOKEN: undefined },
       timeout: 60_000,
     });
     const recordText = output(record);
@@ -155,8 +155,8 @@ test("scan branch integration marker", () => {
 
 function runScan(project) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cliPath, "scan"], {
     cwd: project,
     encoding: "utf8",

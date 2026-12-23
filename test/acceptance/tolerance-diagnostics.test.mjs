@@ -14,7 +14,7 @@ const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -108,8 +108,8 @@ test("verify keeps adapter payload diagnostics exact beside a tolerated leaf", a
   await withReviewedCase(canonicalValue, "t\n0.5\n", async (project) => {
     await writeFile(path.join(project, "src", "calculation.ts"), `import { Money } from "./money.js";
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed domain construction
+ * @stillholds capture
+ * @stillholds assume-pure reviewed domain construction
  */
 export function calculate() { return { a: 10.25, z: new Money(20.25) }; }
 `);
@@ -118,11 +118,11 @@ export function calculate() { return { a: 10.25, z: new Money(20.25) }; }
     assert.match(output(result), /OUTPUT_MISMATCH src\/calculation\.ts#calculate: \$\.z.payload.cents: expected 20; received 20.25/);
   }, { canonical: true, setup: async (project) => {
     await mkdir(path.join(project, "node_modules"));
-    await symlink(root, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+    await symlink(root, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
     await writeFile(path.join(project, "src", "money.ts"), "export class Money { constructor(readonly cents: number) {} }\n");
-    await writeFile(path.join(project, "replaylock.config.ts"), `import { defineReplayLock, defineValueAdapter } from "replaylock";
+    await writeFile(path.join(project, "stillholds.config.ts"), `import { defineStillHolds, defineValueAdapter } from "stillholds";
 import { Money } from "./src/money.js";
-export default defineReplayLock({ valueAdapters: [defineValueAdapter({
+export default defineStillHolds({ valueAdapters: [defineValueAdapter({
   type: Money, id: "example.money", version: 1,
   serialize(value: Money) { return { cents: value.cents }; },
   deserialize(payload: { cents: number }) { return new Money(payload.cents); },
@@ -132,10 +132,10 @@ export default defineReplayLock({ valueAdapters: [defineValueAdapter({
 });
 
 async function withReviewedCase(value, reviewInput, check, options = {}) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-tolerance-diagnostics-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-tolerance-diagnostics-"));
   try {
     await mkdir(path.join(project, "src"));
-    const pending = path.join(project, ".replaylock", "observations", "pending");
+    const pending = path.join(project, ".stillholds", "observations", "pending");
     await mkdir(pending, { recursive: true });
     await writeFile(path.join(project, "package.json"), `${JSON.stringify({ name: "diagnostics-fixture", private: true, type: "module" })}\n`);
     await writeFile(path.join(project, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3 })}\n`);
@@ -159,7 +159,7 @@ async function withReviewedCase(value, reviewInput, check, options = {}) {
 }
 
 async function replayValue(project, value) {
-  await writeFile(path.join(project, "src", "calculation.ts"), `/** @replaylock capture */\nexport function calculate() { return ${JSON.stringify(value)}; }\n`);
+  await writeFile(path.join(project, "src", "calculation.ts"), `/** @stillholds capture */\nexport function calculate() { return ${JSON.stringify(value)}; }\n`);
 }
 
 function runCli(project, command, input) {

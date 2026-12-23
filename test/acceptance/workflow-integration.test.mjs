@@ -12,14 +12,14 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const cliPath = path.join(repositoryRoot, "dist", "cli.js");
 // Stored locators use POSIX separators even on a Windows filesystem.
 const sourcePath = "src/calculation.ts";
-const originalSource = `/** @replaylock capture */
+const originalSource = `/** @stillholds capture */
 export function double(value: number): number { return value * 2; }
 `;
 const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -38,16 +38,16 @@ test("reviewed cases flow through whole-set preflight and fresh replay with stab
       runtimeProfile,
     }, `sha256:${"b".repeat(64)}`);
     await writeFile(
-      path.join(project, ".replaylock", "observations", "pending", `${candidate.caseId}.json`),
+      path.join(project, ".stillholds", "observations", "pending", `${candidate.caseId}.json`),
       artifactJson(candidate),
     );
 
     const review = runCli(project, "review", "a\n");
     assert.equal(review.status, 0, output(review));
     assert.match(output(review), new RegExp(`Accepted ${candidate.caseId}`));
-    assert.deepEqual(await readdir(path.join(project, ".replaylock", "observations", "pending")), []);
+    assert.deepEqual(await readdir(path.join(project, ".stillholds", "observations", "pending")), []);
 
-    const casePath = path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`);
+    const casePath = path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`);
     const acceptedBytes = await readFile(casePath);
     const accepted = parseCase(acceptedBytes.toString("utf8"));
     assert.deepEqual(accepted.arguments, candidate.arguments);
@@ -71,14 +71,14 @@ test("reviewed cases flow through whole-set preflight and fresh replay with stab
     await writeFile(
       path.join(project, sourcePath),
       originalSource
-        .replace("@replaylock capture", "@replaylock exclude retired")
+        .replace("@stillholds capture", "@stillholds exclude retired")
         .replace("value * 2", "value * 3"),
     );
     const preflight = runCli(project, "verify");
     assert.equal(preflight.status, 2, output(preflight));
     assert.match(output(preflight), /CAPTURE_POLICY_CHANGED src\/calculation\.ts#double/);
     assert.doesNotMatch(output(preflight), /OUTPUT_MISMATCH|COMPLETION_KIND_MISMATCH|Verified 1 case/);
-    assert.deepEqual(await readdir(path.join(project, ".replaylock", "verify")), []);
+    assert.deepEqual(await readdir(path.join(project, ".stillholds", "verify")), []);
     await assertCaseUnchanged(casePath, acceptedBytes, "preflight failure");
 
     // Keep the behavior mismatched as a positive control: reaching the target
@@ -88,7 +88,7 @@ test("reviewed cases flow through whole-set preflight and fresh replay with stab
     const infrastructure = runCli(project, "verify");
     assert.equal(infrastructure.status, 2, output(infrastructure));
     assert.doesNotMatch(output(infrastructure), /OUTPUT_MISMATCH|COMPLETION_KIND_MISMATCH|Verified 1 case/);
-    assert.deepEqual(await readdir(path.join(project, ".replaylock", "verify")), []);
+    assert.deepEqual(await readdir(path.join(project, ".stillholds", "verify")), []);
     await assertCaseUnchanged(casePath, acceptedBytes, "infrastructure failure");
   } finally {
     await rm(project, { recursive: true, force: true });
@@ -97,11 +97,11 @@ test("reviewed cases flow through whole-set preflight and fresh replay with stab
 });
 
 async function makeProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-workflow-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-workflow-"));
   await mkdir(path.join(project, "src"), { recursive: true });
-  await mkdir(path.join(project, ".replaylock", "cases"), { recursive: true });
-  await mkdir(path.join(project, ".replaylock", "observations", "pending"), { recursive: true });
-  await mkdir(path.join(project, ".replaylock", "verify"), { recursive: true });
+  await mkdir(path.join(project, ".stillholds", "cases"), { recursive: true });
+  await mkdir(path.join(project, ".stillholds", "observations", "pending"), { recursive: true });
+  await mkdir(path.join(project, ".stillholds", "verify"), { recursive: true });
   await writeFile(path.join(project, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
   await writeFile(path.join(project, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3 })}\n`);
   await writeFile(path.join(project, sourcePath), originalSource);

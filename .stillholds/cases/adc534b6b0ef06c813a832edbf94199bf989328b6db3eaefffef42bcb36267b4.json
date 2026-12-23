@@ -100,7 +100,7 @@
       "node": "v22.19.0",
       "vite": "8.2.2",
       "vitest": "4.1.11",
-      "replaylock": "0.1.0",
+      "stillholds": "0.1.0",
       "platform": "darwin",
       "architecture": "arm64",
       "timezone": "America/Chicago",

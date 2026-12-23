@@ -24,11 +24,11 @@ test("trusted package catalog record-review-verify journey verified", async () =
     assert.match(out(reviewed), /TRUSTED_PACKAGE_CALL/);
     assert.match(out(reviewed), /Trusted package calls: left-pad-fixture#pad@1\.2\.3/);
 
-    const caseFiles = await jsonFiles(path.join(project, ".replaylock", "cases"));
+    const caseFiles = await jsonFiles(path.join(project, ".stillholds", "cases"));
     assert.equal(caseFiles.length, 3);
     let sawCatalogBasis = 0;
     for (const filename of caseFiles) {
-      const artifact = JSON.parse(await readFile(path.join(project, ".replaylock", "cases", filename), "utf8"));
+      const artifact = JSON.parse(await readFile(path.join(project, ".stillholds", "cases", filename), "utf8"));
       if (artifact.eligibility.basis === "catalog") {
         sawCatalogBasis += 1;
         assert.deepEqual(artifact.eligibility.packageTrust, [
@@ -82,7 +82,7 @@ test("trusted package catalog unpinned entry survives version changes", async ()
     await writeConfig(project, { export: "pad", unpinned: true });
     await writeFile(path.join(project, "src", "calculation.ts"), `
 import { pad } from "left-pad-fixture";
-/** @replaylock capture */
+/** @stillholds capture */
 export function unpinnedTrust(value: number): string {
   return pad(value, 4);
 }
@@ -115,9 +115,9 @@ test("trusted package catalog never trusts a locally shadowed binding", async ()
     assert.equal(recorded.status, 2, out(recorded));
     assert.equal((out(recorded).match(/UNKNOWN_EFFECT/g) ?? []).length, 2, "both the shadowed member-access and shadowed direct-call targets must be blocked");
     assert.match(out(recorded), /Recorded 1 candidate\(s\)/);
-    const pending = await jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
+    const pending = await jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
     assert.equal(pending.length, 1);
-    const candidate = JSON.parse(await readFile(path.join(project, ".replaylock", "observations", "pending", pending[0]), "utf8"));
+    const candidate = JSON.parse(await readFile(path.join(project, ".stillholds", "observations", "pending", pending[0]), "utf8"));
     assert.equal(candidate.locator.exportName, "trustedNamespaceCall");
     assert.equal(candidate.eligibility.basis, "catalog");
   } finally {
@@ -135,17 +135,17 @@ import { pad } from "left-pad-fixture";
 import * as leftPadNamespace from "left-pad-fixture";
 import leftPadDefault from "left-pad-fixture";
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function namedImportTrust(value: number): string {
   return pad(value, 4);
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function namespaceImportTrust(value: number): string {
   return leftPadNamespace.pad(value, 4);
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function defaultImportTrust(value: number): string {
   return leftPadDefault.pad(value, 4);
 }
@@ -170,17 +170,17 @@ async function shadowProject() {
 import { pad } from "left-pad-fixture";
 import * as leftPad from "left-pad-fixture";
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function trustedNamespaceCall(value: number): string {
   return leftPad.pad(value, 4);
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function shadowedNamespaceCall(leftPad: { pad: (value: number) => string }, value: number): string {
   return leftPad.pad(value);
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function shadowedNamedCall(pad: (value: number) => string, value: number): string {
   return pad(value);
 }
@@ -195,10 +195,10 @@ test("shadow fixture", () => {
 }
 
 async function baseProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-package-catalog-integration-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-package-catalog-integration-"));
   await cp(fixture, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(root, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(root, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   return project;
 }
 
@@ -217,11 +217,11 @@ async function installLeftPadFixture(project, version) {
 
 async function writeLockfile(project, version) {
   await writeFile(path.join(project, "package-lock.json"), JSON.stringify({
-    name: "replaylock-core-fixture",
+    name: "stillholds-core-fixture",
     lockfileVersion: 3,
     requires: true,
     packages: {
-      "": { name: "replaylock-core-fixture" },
+      "": { name: "stillholds-core-fixture" },
       "node_modules/left-pad-fixture": { version },
     },
   }, null, 2));
@@ -229,10 +229,10 @@ async function writeLockfile(project, version) {
 
 async function writeConfig(project, trustedExport) {
   const body = trustedExport
-    ? `defineReplayLock({ trustedPackages: [{ package: "left-pad-fixture", exports: [${JSON.stringify(trustedExport)}] }] })`
-    : `defineReplayLock()`;
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock } from "replaylock";
+    ? `defineStillHolds({ trustedPackages: [{ package: "left-pad-fixture", exports: [${JSON.stringify(trustedExport)}] }] })`
+    : `defineStillHolds()`;
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds } from "stillholds";
 export default ${body};
 `);
 }
@@ -243,8 +243,8 @@ function record(project) {
 
 function run(project, arguments_, input) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cli, ...arguments_], {
     cwd: project, encoding: "utf8", env: environment, input, timeout: 30_000,
   });

@@ -15,7 +15,7 @@ const allowed = new Set(tracked.flatMap((file) => [
   path.join(options.root, file),
   path.join(options.root, file.replace(/^src\//, "dist/").replace(/\.ts$/, ".js")),
 ]));
-const temporary = await mkdtemp(path.join(os.tmpdir(), "replaylock-coverage-report-"));
+const temporary = await mkdtemp(path.join(os.tmpdir(), "stillholds-coverage-report-"));
 try {
   const filtered = path.join(temporary, "filtered");
   await mkdir(filtered);

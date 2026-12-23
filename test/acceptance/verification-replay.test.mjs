@@ -18,7 +18,7 @@ const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -36,7 +36,7 @@ test("accepted artifacts replay in an ephemeral fresh-process Vitest harness", a
       const result = runVerify(project);
       assert.equal(result.status, 0, output(result));
       assert.match(output(result), /Verified 1 case\(s\)/);
-      assert.deepEqual(await readdir(path.join(project, ".replaylock", "verify")), []);
+      assert.deepEqual(await readdir(path.join(project, ".stillholds", "verify")), []);
       assert.deepEqual(await acceptedBytes(project), before);
     },
   );
@@ -130,7 +130,7 @@ test("stable locators and behavior survive formatting extraction and implementat
   const sources = [
     capture(`export function target(value: number): number { return value + 1; }`),
     `function increment(value: number): number { return value + 1; }
-/** @replaylock capture */
+/** @stillholds capture */
 export function target(value: number): number { return increment(value); }
 `,
     capture(`export function target(value: number): number {
@@ -219,10 +219,10 @@ test("replay restores stdout so later cases keep their output", async () => {
 });
 
 async function withProject(source, body) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-replay-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-replay-"));
   await mkdir(path.join(project, "src"), { recursive: true });
-  await mkdir(path.join(project, ".replaylock", "cases"), { recursive: true });
-  await mkdir(path.join(project, ".replaylock", "verify"), { recursive: true });
+  await mkdir(path.join(project, ".stillholds", "cases"), { recursive: true });
+  await mkdir(path.join(project, ".stillholds", "verify"), { recursive: true });
   await mkdir(path.join(project, "node_modules", "fresh-process-proof"), { recursive: true });
   await writeFile(path.join(project, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
   await writeFile(path.join(project, "package-lock.json"), `${JSON.stringify({ lockfileVersion: 3 })}\n`);
@@ -234,7 +234,7 @@ async function withProject(source, body) {
   await writeFile(
     path.join(project, "node_modules", "fresh-process-proof", "index.js"),
     `export function isFreshProcess() {
-  const cliPid = process.env.REPLAYLOCK_CLI_PID;
+  const cliPid = process.env.STILLHOLDS_CLI_PID;
   return typeof cliPid === "string" && process.pid !== Number(cliPid);
 }\n`,
   );
@@ -246,11 +246,11 @@ async function withProject(source, body) {
 }
 
 function capture(declaration) {
-  return `/** @replaylock capture */\n${declaration}\n`;
+  return `/** @stillholds capture */\n${declaration}\n`;
 }
 
 function assumedCapture(declaration) {
-  return `import { isFreshProcess } from "fresh-process-proof";\n/**\n * @replaylock capture\n * @replaylock assume-pure reviewed process identity boundary\n */\n${declaration}\n`;
+  return `import { isFreshProcess } from "fresh-process-proof";\n/**\n * @stillholds capture\n * @stillholds assume-pure reviewed process identity boundary\n */\n${declaration}\n`;
 }
 
 async function writeCase(project, arguments_, completion) {
@@ -262,7 +262,7 @@ async function writeCase(project, arguments_, completion) {
     sourceGraphDigest: digest,
     runtimeProfile,
   }, digest);
-  const casePath = path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`);
+  const casePath = path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`);
   await writeFile(casePath, artifactJson(toCaseArtifact(candidate)));
   return casePath;
 }
@@ -292,7 +292,7 @@ async function writeAssumedCase(project, arguments_, completion) {
     runtimeProfile,
     assumption,
   }, digest);
-  const casePath = path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`);
+  const casePath = path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`);
   await writeFile(casePath, artifactJson(toCaseArtifact(candidate)));
   return casePath;
 }
@@ -306,7 +306,7 @@ function runVerify(project) {
 }
 
 async function acceptedBytes(project) {
-  const directory = path.join(project, ".replaylock", "cases");
+  const directory = path.join(project, ".stillholds", "cases");
   const filenames = await readdir(directory);
   filenames.sort();
   return Promise.all(filenames.map(async (filename) => [filename, await readFile(path.join(directory, filename))]));

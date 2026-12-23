@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("coverage reporting merges real descendant V8 data, remaps source maps, and includes unloaded sources", async () => {
-  const project = await realpath(await mkdtemp(path.join(os.tmpdir(), "replaylock-coverage-remapping-")));
+  const project = await realpath(await mkdtemp(path.join(os.tmpdir(), "stillholds-coverage-remapping-")));
   try {
     for (const directory of ["src", "raw", "reports", "foreign/dist"]) await mkdir(path.join(project, directory), { recursive: true });
     await writeFile(path.join(project, "package.json"), JSON.stringify({ type: "module" }));

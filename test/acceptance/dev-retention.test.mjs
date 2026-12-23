@@ -30,7 +30,7 @@ test('10,000 drained calls execute every native read and retain only two same-gr
   assert.equal(retention.admit(candidate(admitted[0])).status,'duplicate');
   const result=await persistDevObservations(root,admitted,digest,profiles,{retentionState:retention.snapshot(),retentionSealed:true});
   assert.equal(result.candidates,2);assert.equal(result.blocked,0);
-  assert.deepEqual((await jsonFiles(root,'.replaylock/observations/pending-v2')).map(c=>c.trace).sort(),admitted.map(c=>c.trace).sort());
+  assert.deepEqual((await jsonFiles(root,'.stillholds/observations/pending-v2')).map(c=>c.trace).sort(),admitted.map(c=>c.trace).sort());
 });
 test('group structure ignores external values, effect inputs and completion, but preserves explicit inputs, operations and settlement order',()=>{
   const a=candidate(observation()), b=candidate(observation(2));assert.equal(createDevGroupId(a),createDevGroupId(b));assert.notEqual(a.caseId,b.caseId);
@@ -43,24 +43,24 @@ test('group structure ignores external values, effect inputs and completion, but
 test('pending quotas persist; lowered limits do not prune; accepted replacements bypass sampling and conflicts survive',async t=>{
   const root=await fixture(t);await persistDevObservations(root,[observation(1),observation(2)],digest,profiles);
   const retention=await loadDevRetention(root,{maxPerCallable:1,maxPerGroup:1});assert.equal(retention.admit(candidate(observation(3))).status,'omitted');
-  assert.equal((await jsonFiles(root,'.replaylock/observations/pending-v2')).length,2);
-  const accepted=toDevCase(candidate(observation(3)));await put(root,`.replaylock/cases/${accepted.caseId}.json`,JSON.stringify(accepted));
+  assert.equal((await jsonFiles(root,'.stillholds/observations/pending-v2')).length,2);
+  const accepted=toDevCase(candidate(observation(3)));await put(root,`.stillholds/cases/${accepted.caseId}.json`,JSON.stringify(accepted));
   const replacement=observation(3);replacement.completion.value=encodeDevValue(99);
   const next=await loadDevRetention(root,{maxPerCallable:1,maxPerGroup:1});assert.equal(next.admit(candidate(replacement)).status,'retained');
   const result=await persistDevObservations(root,[replacement],digest,profiles,{retentionState:next.snapshot(),retentionSealed:true});assert.equal(result.candidates,1);
-  assert.equal(JSON.parse(await readFile(path.join(root,'.replaylock/cases',`${accepted.caseId}.json`),'utf8')).completion.value.value,5.0003);
+  assert.equal(JSON.parse(await readFile(path.join(root,'.stillholds/cases',`${accepted.caseId}.json`),'utf8')).completion.value.value,5.0003);
   const conflict=await persistDevObservations(root,[observation(1),{...observation(1),completion:{kind:'return',value:encodeDevValue(88)}}],digest,profiles,{retention:{maxPerCallable:1,maxPerGroup:1}});assert.ok(conflict.blocks.some(b=>b.code==='OBSERVED_NONDETERMINISM'));
 });
 test('recovery uses original policy and sealed decisions despite changed configuration; old sessions remain legacy',async t=>{
   for(const modern of [true,false]){
-    const root=await fixture(t),id=randomUUID(),directory=`.replaylock/observations/dev-sessions/${id}`;
-    await put(root,'replaylock.config.mjs','export default {capture:{retention:{maxPerCallable:1,maxPerGroup:1}}};');
+    const root=await fixture(t),id=randomUUID(),directory=`.stillholds/observations/dev-sessions/${id}`;
+    await put(root,'stillholds.config.mjs','export default {capture:{retention:{maxPerCallable:1,maxPerGroup:1}}};');
     const retention=await loadDevRetention(root,false);for(let n=1;n<=3;n++)retention.admit(candidate(observation(n)));
     await put(root,`${directory}/metadata.json`,JSON.stringify({lockfileDigest:digest,profiles,...(modern?{retention:false}:{})}));
     if(modern)await put(root,`${directory}/admission.json`,JSON.stringify(retention.snapshot()));
     if(modern)await put(root,`${directory}/report.json`,JSON.stringify(createDevSessionReport(id).snapshot()));
     for(let n=1;n<=3;n++)await put(root,`${directory}/${n}.json`,JSON.stringify({observation:observation(n),profile:profiles.node}));
-    assert.equal(await recoverDevelopment(root,id),0);assert.equal((await jsonFiles(root,'.replaylock/observations/pending-v2')).length,3);
+    assert.equal(await recoverDevelopment(root,id),0);assert.equal((await jsonFiles(root,'.stillholds/observations/pending-v2')).length,3);
     const report=JSON.parse(await readFile(path.join(root,directory,'report.json'),'utf8'));assert.equal(report.status,'partial');assert.equal(report.countsComplete,false);
     assert.equal(report.rows[0].execution,'observed');assert.equal(report.rows[0].retained,3);assert.equal(report.rows[0].invoked,null);assert.equal(report.rows[0].completed,null);
   }

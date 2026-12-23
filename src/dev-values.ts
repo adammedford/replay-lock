@@ -107,7 +107,7 @@ export function validateDevAdapters(adapters: readonly DevAdapter[]): readonly D
 function validateAdapters(adapters: readonly DevAdapter[]): readonly DevAdapter[] {
   const ids = new Set<string>();
   const prototypes = new Set<object>();
-  // Configuration registries are often frozen by the public defineReplayLock helper.
+  // Configuration registries are often frozen by the public defineStillHolds helper.
   // Their mutability is not part of the captured value model.
   for (const candidate of dense(adapters, "readonly")) {
     if (!candidate || typeof candidate !== "object") fail("VALUE_ADAPTER_DEFINITION_INVALID");

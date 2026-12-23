@@ -28,10 +28,10 @@ async function probeRecord(request){
   let transcript='',ended=false,exited=false,status;child.stdout.on('data',d=>transcript+=d);child.stderr.on('data',d=>transcript+=d);child.on('exit',()=>{exited=true;});child.on('close',code=>{ended=true;status=code;});child.on('error',error=>{ended=true;exited=true;transcript+=error.code;});
   let browser,activeLaunch;
   const result={workflows:[],observations:null,candidates:null,session:null};
-  const command=async(manifest,operation)=>{const response=await fetch(`${manifest.url}__replaylock/${operation}`,{method:'POST',headers:{'Content-Type':'application/json','X-ReplayLock-Token':manifest.token},body:'{}'});const value=await response.json();if(!response.ok)throw Error(value.code);return value;};
+  const command=async(manifest,operation)=>{const response=await fetch(`${manifest.url}__stillholds/${operation}`,{method:'POST',headers:{'Content-Type':'application/json','X-StillHolds-Token':manifest.token},body:'{}'});const value=await response.json();if(!response.ok)throw Error(value.code);return value;};
   try{
     let manifest;const deadline=Date.now()+40000;
-    while(!manifest&&!ended&&Date.now()<deadline){try{for(const name of await readdir(path.join(root,'.replaylock/dev'))){const value=JSON.parse(await readFile(path.join(root,'.replaylock/dev',name),'utf8'));if(value.launch&&Number.isSafeInteger(value.pid)&&value.pid>0&&transcript.includes(`ReplayLock attached to ${value.url}`)){try{process.kill(value.pid,0);manifest=value;activeLaunch=value.launch;}catch{}}}}catch{}if(!manifest)await pause(100);}
+    while(!manifest&&!ended&&Date.now()<deadline){try{for(const name of await readdir(path.join(root,'.stillholds/dev'))){const value=JSON.parse(await readFile(path.join(root,'.stillholds/dev',name),'utf8'));if(value.launch&&Number.isSafeInteger(value.pid)&&value.pid>0&&transcript.includes(`StillHolds attached to ${value.url}`)){try{process.kill(value.pid,0);manifest=value;activeLaunch=value.launch;}catch{}}}}catch{}if(!manifest)await pause(100);}
     if(!manifest)throw Error(/NO_ELIGIBLE_TARGET/.test(transcript)?'NO_ELIGIBLE_TARGET':'PLUGIN_NOT_ACTIVE');
     const {chromium}=await import('playwright');browser=await chromium.launch({headless:true});const page=await browser.newPage();page.setDefaultNavigationTimeout(120000);
     // Workloads use only the application's bundled configuration / seeded data.
@@ -39,11 +39,11 @@ async function probeRecord(request){
     await page.goto(manifest.url);await page.waitForLoadState('networkidle');
     if(id==='homer'){
       await page.locator('.service').first().waitFor();result.workflows.push({id:'bundled-dashboard',status:'passed',assertion:'Bundled dashboard renders service cards.'});
-      const search=page.locator('input[type="search"],input[placeholder*="Search"]').first();await search.fill('replaylock-no-service');await page.waitForTimeout(250);assert.equal(await page.locator('.service:visible').count(),0);await search.fill('');result.workflows.push({id:'service-filter',status:'passed',assertion:'Existing search filters all nonmatching services and resets.'});
+      const search=page.locator('input[type="search"],input[placeholder*="Search"]').first();await search.fill('stillholds-no-service');await page.waitForTimeout(250);assert.equal(await page.locator('.service:visible').count(),0);await search.fill('');result.workflows.push({id:'service-filter',status:'passed',assertion:'Existing search filters all nonmatching services and resets.'});
       const response=await page.request.get(`${manifest.url}dummy-data/pihole.json`);assert.equal(response.status(),200);JSON.parse(await response.text());result.workflows.push({id:'local-dummy-service',status:'passed',assertion:'Existing dummy service endpoint returns local JSON.'});
     }else{
       await page.goto(`${manifest.url}users?search=kody`);await page.getByRole('link',{name:/kody/i}).first().waitFor();result.workflows.push({id:'seeded-user-search',status:'passed',assertion:'Existing search finds seeded user kody.'});
-      await page.goto(`${manifest.url}users?search=replaylock-no-user`);assert.equal(await page.getByRole('link',{name:/kody/i}).count(),0);result.workflows.push({id:'missing-user-search',status:'passed',assertion:'Existing search excludes a nonexistent username.'});
+      await page.goto(`${manifest.url}users?search=stillholds-no-user`);assert.equal(await page.getByRole('link',{name:/kody/i}).count(),0);result.workflows.push({id:'missing-user-search',status:'passed',assertion:'Existing search excludes a nonexistent username.'});
       await page.goto(`${manifest.url}users/kody`);await page.locator('a[href="/users/kody/notes"]').waitFor();result.workflows.push({id:'profile-navigation',status:'passed',assertion:'Seeded profile renders a notes link.'});await page.locator('a[href="/users/kody/notes"]').click();await page.waitForURL(/notes/);result.workflows.push({id:'notes-navigation',status:'passed',assertion:'Existing notes navigation reaches seeded notes.'});
     }
     const stopped=await command(manifest,'stop');result.observations=stopped.observations;result.candidates=stopped.candidates;result.session=stopped.session;result.recordingBlocks=stopped.recordingBlocks;
@@ -61,14 +61,14 @@ async function probeRecord(request){
     if(!exited){signaledByProbe=true;try{process.platform==='win32'?child.kill('SIGTERM'):process.kill(-child.pid,'SIGTERM');}catch{}}
     for(let n=0;n<50&&!ended;n++)await pause(100);
     let discoveryRemoved=false;
-    try{const directory=path.join(root,'.replaylock/dev');const entries=await readdir(directory);discoveryRemoved=!(await Promise.all(entries.filter(name=>name.endsWith('.json')).map(async name=>{try{return JSON.parse(await readFile(path.join(directory,name),'utf8')).launch===activeLaunch;}catch{return false;}}))).some(Boolean);}catch(error){discoveryRemoved=error.code==='ENOENT';}
+    try{const directory=path.join(root,'.stillholds/dev');const entries=await readdir(directory);discoveryRemoved=!(await Promise.all(entries.filter(name=>name.endsWith('.json')).map(async name=>{try{return JSON.parse(await readFile(path.join(directory,name),'utf8')).launch===activeLaunch;}catch{return false;}}))).some(Boolean);}catch(error){discoveryRemoved=error.code==='ENOENT';}
     result.cleanup={controllerExited:exited,outputPipesClosed:ended,discoveryRemoved,signaledByProbe};
     if(!exited||!ended||!discoveryRemoved){result.code='PROCESS_CLEANUP_FAILED';process.exitCode=2;child.stdout.destroy();child.stderr.destroy();}
     await writeFile(output,JSON.stringify(result));
   }
 }
 async function runPilot(pin,settings){
-  const startedAt=new Date().toISOString(),start=performance.now(),temporary=await realpath(await mkdtemp(path.join(tmpdir(),`replaylock-${pin.id}-`))),root=path.join(temporary,'app'),consumer=path.join(temporary,'consumer');
+  const startedAt=new Date().toISOString(),start=performance.now(),temporary=await realpath(await mkdtemp(path.join(tmpdir(),`stillholds-${pin.id}-`))),root=path.join(temporary,'app'),consumer=path.join(temporary,'consumer');
   const result={id:pin.id,repository:pin.repository,revision:pin.revision,realm:pin.realm,status:'blocked',startedAt,finishedAt:startedAt,durationMs:0,data:'synthetic-local',humanReviewMs:null,reviewMode:'scripted-synthetic-only',packageManager:{name:pin.manager,version:pin.managerVersion},source:{},stages:Object.fromEntries(RUN_STAGES.map(s=>[s,{status:'not-run',commandId:null}])),counts:Object.fromEntries(RUN_COUNT_KEYS.map(k=>[k,null])),commands:[],workflows:[],blocker:null,offline:false,regressionCodes:[],mutation:null};
   let stage='checkout';
   // Every command's evidence is kept without its output; the current stage points at the latest one.
@@ -95,22 +95,22 @@ async function runPilot(pin,settings){
       await writeFile(hostFile,after);
       result.hostIntegration={kind:'vite-middleware-parent-server',path:'server/index.ts',beforeSha256:sha256(before),afterSha256:sha256(after)};
     }
-    await mkdir(consumer);await writeFile(path.join(consumer,'package.json'),'{"name":"replaylock-pilot-consumer","private":true}');
+    await mkdir(consumer);await writeFile(path.join(consumer,'package.json'),'{"name":"stillholds-pilot-consumer","private":true}');
     await run(['npm','install','--legacy-peer-deps','--no-audit','--no-fund','--ignore-scripts',settings.tarball],consumer,300000,'',environment);
-    const installed=path.join(consumer,'node_modules/replaylock');await symlink(installed,path.join(root,'node_modules/replaylock'),process.platform==='win32'?'junction':'dir');result.installedReplaylockSha256=settings.tarballSha256;
+    const installed=path.join(consumer,'node_modules/stillholds');await symlink(installed,path.join(root,'node_modules/stillholds'),process.platform==='win32'?'junction':'dir');result.installedReplaylockSha256=settings.tarballSha256;
     // Preserve config-relative paths and all application dependency declarations.
     const original=pin.config.replace('.config.','.pilot-original.config.');await writeFile(path.join(root,original),await readFile(path.join(root,pin.config)));
-    await writeFile(path.join(root,pin.config),`import base from './${original}';import {replaylock} from 'replaylock/vite';export default async env=>{const config=typeof base==='function'?await base(env):await base;return {...config,plugins:[...(config.plugins??[]),replaylock({dev:true})],server:{...config.server,host:'127.0.0.1',fs:{allow:[${JSON.stringify(root)},${JSON.stringify(consumer)}]}}};};`);
+    await writeFile(path.join(root,pin.config),`import base from './${original}';import {stillholds} from 'stillholds/vite';export default async env=>{const config=typeof base==='function'?await base(env):await base;return {...config,plugins:[...(config.plugins??[]),stillholds({dev:true})],server:{...config.server,host:'127.0.0.1',fs:{allow:[${JSON.stringify(root)},${JSON.stringify(consumer)}]}}};};`);
     const cli=path.join(installed,'dist/cli.js');stage='scan';const scan=await run([process.execPath,cli,'scan','--dev'],root,120000);result.scanOutput=scan.output;const counts=parseScan(scan.output);
     for(const [realm,suffix]of [['node','Node'],['browser','Browser']]){result.counts[`eligible${suffix}`]=counts[realm].eligible;result.counts[`excluded${suffix}`]=counts[realm].excluded;}
     stage='record';const captureOutput=path.join(temporary,'capture.json');const request=path.join(temporary,'capture-request.json');await writeFile(request,JSON.stringify({root,cli,id:pin.id,output:captureOutput}));
     await run([process.execPath,fileURLToPath(import.meta.url),'--record-probe',request],root,300000);
     const captured=JSON.parse(await readFile(captureOutput,'utf8'));Object.assign(result.counts,{observations:captured.observations,candidates:captured.candidates});result.workflows=captured.workflows;result.stages.workload={...result.stages.record};
-    stage='review';await run([process.execPath,cli,'review'],root,60000,'a\n'.repeat(captured.candidates));result.counts.accepted=(await readdir(path.join(root,'.replaylock/cases'))).length;
+    stage='review';await run([process.execPath,cli,'review'],root,60000,'a\n'.repeat(captured.candidates));result.counts.accepted=(await readdir(path.join(root,'.stillholds/cases'))).length;
     // Native network during replay fails explicitly, while loopback serves Vitest.
     const guard=path.join(temporary,'offline.mjs');await writeFile(guard,`import http from 'node:http';import https from 'node:https';import net from 'node:net';const fail=()=>{throw Error('PILOT_OFFLINE_NETWORK')};globalThis.fetch=fail;https.request=fail;https.get=fail;const connect=net.Socket.prototype.connect;net.Socket.prototype.connect=function(...args){const first=args[0];const host=typeof first==='object'?first.host:typeof args[1]==='string'?args[1]:undefined;if(host&&!['localhost','127.0.0.1','::1'].includes(host))fail();return connect.apply(this,args);};`);
     const replayEnv={NODE_OPTIONS:`--import=${guard}`};stage='offlineReplay';await run([process.execPath,cli,'verify'],root,300000,'',replayEnv);result.offline=true;result.counts.replayed=result.counts.accepted;
-    const cases=await Promise.all((await readdir(path.join(root,'.replaylock/cases'))).map(async file=>JSON.parse(await readFile(path.join(root,'.replaylock/cases',file),'utf8'))));const module=path.join(root,cases[0].locator.module),before=await readFile(module,'utf8');await writeFile(module,'// Behavior-preserving pilot edit\n'+before);
+    const cases=await Promise.all((await readdir(path.join(root,'.stillholds/cases'))).map(async file=>JSON.parse(await readFile(path.join(root,'.stillholds/cases',file),'utf8'))));const module=path.join(root,cases[0].locator.module),before=await readFile(module,'utf8');await writeFile(module,'// Behavior-preserving pilot edit\n'+before);
     stage='refactorReplay';await run([process.execPath,cli,'verify'],root,300000,'',replayEnv);result.counts.refactorSurvived=result.counts.replayed;
     await writeFile(module,before);
     stage='regression';

@@ -149,7 +149,7 @@ export class ValueAdapterPayloadUnsupportedError extends UnsupportedValueError {
   readonly code = "VALUE_ADAPTER_PAYLOAD_UNSUPPORTED" as const;
 
   constructor() {
-    super("Value adapter payload is outside ReplayLock's built-in value model");
+    super("Value adapter payload is outside StillHolds' built-in value model");
     this.name = "ValueAdapterPayloadUnsupportedError";
   }
 }

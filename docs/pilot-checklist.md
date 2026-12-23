@@ -1,11 +1,11 @@
-# ReplayLock V1 Manual Pilot Checklist
+# StillHolds V1 Manual Pilot Checklist
 
-This pilot evaluates whether reviewed observation-based characterization cases save fixture-authoring time and survive ordinary refactors. Collect results manually in a team-owned note or spreadsheet. ReplayLock has no telemetry, hosted service, or upload path: do not upload source or captured values, and do not put them in the pilot log.
+This pilot evaluates whether reviewed observation-based characterization cases save fixture-authoring time and survive ordinary refactors. Collect results manually in a team-owned note or spreadsheet. StillHolds has no telemetry, hosted service, or upload path: do not upload source or captured values, and do not put them in the pilot log.
 
 ## Before each pilot
 
 - [ ] Use only development or test workloads with synthetic or non-sensitive data.
-- [ ] Record the locked environment: Node 22, Vite/Vitest versions, ReplayLock version, platform, timezone, and locale.
+- [ ] Record the locked environment: Node 22, Vite/Vitest versions, StillHolds version, platform, timezone, and locale.
 - [ ] Choose stable exported boundaries (synchronous or `async`) with intentional unit/integration coverage.
 - [ ] Seed representative fake credentials and a deliberate output regression in controlled fixtures, never real secrets.
 - [ ] Assign a human to inspect every candidate and accepted artifact before commit.
@@ -29,9 +29,9 @@ Record counts or elapsed minutes without source or value content:
 
 ## Run checklist
 
-- [ ] Run `replaylock record -- vitest run`; retain eligible, blocked, safe, partial, and zero-invocation counts only.
-- [ ] Run `replaylock review`; time decisions and inspect every argument, completion, adapter ID/version/payload, and accepted JSON before commit.
-- [ ] Run `replaylock verify` cleanly; retain only diagnostic codes, exit status, and timing.
+- [ ] Run `stillholds record -- vitest run`; retain eligible, blocked, safe, partial, and zero-invocation counts only.
+- [ ] Run `stillholds review`; time decisions and inspect every argument, completion, adapter ID/version/payload, and accepted JSON before commit.
+- [ ] Run `stillholds verify` cleanly; retain only diagnostic codes, exit status, and timing.
 - [ ] Exercise behavior-preserving formatting, local renaming, helper extraction, and implementation replacement while preserving the export locator.
 - [ ] Move or rename a callable and confirm it becomes orphaned rather than retargeted.
 - [ ] Stale a manual assumption and confirm explicit evidence review is required again.
@@ -45,10 +45,10 @@ Record counts or elapsed minutes without source or value content:
 - [ ] Calculate every threshold and record blockers separately from feature requests.
 - [ ] Review all false-safe findings and privacy failures before expansion.
 - [ ] Choose future scope from observed blockers, not a predetermined platform roadmap.
-- [ ] Preserve ReplayLock's public seam: record, human review, fresh-process verify.
+- [ ] Preserve StillHolds' public seam: record, human review, fresh-process verify.
 
 ## Development capture pilots
 
-For Vite development workloads, add `replaylock({ dev: true })`, run `replaylock scan --dev --json`, and launch with `replaylock record -- npm run dev` or attach with `replaylock record --attach <local-url>`. Save `replaylock report --session <id> --json` alongside the version and timing notes. Distinguish unexercised eligible functions, unknown execution of excluded functions, runtime value rejections, retention omissions and partial delivery. The default retention sample is 20 cases per callable/realm and two per input/effect-structure group; intentional omissions are not lost observations.
+For Vite development workloads, add `stillholds({ dev: true })`, run `stillholds scan --dev --json`, and launch with `stillholds record -- npm run dev` or attach with `stillholds record --attach <local-url>`. Save `stillholds report --session <id> --json` alongside the version and timing notes. Distinguish unexercised eligible functions, unknown execution of excluded functions, runtime value rejections, retention omissions and partial delivery. The default retention sample is 20 cases per callable/realm and two per input/effect-structure group; intentional omissions are not lost observations.
 
 The [pinned public pilot runner](pilots/README.md) records reproducible setup and compatibility evidence with synthetic data. Its scripted review is explicitly labeled and has no human review-time measurement. Use the manual measures above for a human adoption study; do not treat a validated blocked-pilot report as a successful record/review/verify journey.

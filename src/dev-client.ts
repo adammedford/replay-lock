@@ -5,7 +5,7 @@ import { assertDevSafe, validateDevValue } from "./dev-values.js";
 interface ClientSettings { session: string; token: string; endpoint: string; adapters?: readonly DevAdapter[] }
 interface Counts { metadata: DevMetadata; invoked: number; completed: number }
 interface Envelope { client: string; sequence: number; observation?: DevObservation; block?: DevBlock; counts?: Counts[]; lifecycle?: "ready" | "stopped" }
-const clientKey = Symbol.for("replaylock.dev.client");
+const clientKey = Symbol.for("stillholds.dev.client");
 
 function metadata(value: DevMetadata): DevMetadata {
   if (!value || Object.keys(value).sort().join() !== "environment,generation,locator,sourceGraphDigest"
@@ -23,7 +23,7 @@ export function startDevClient(settings: ClientSettings): void {
   const profile = runtimeProfile("browser");
   const nativeFetch = globalThis.fetch.bind(globalThis);
   const queue = new Map<string, Envelope>();
-  const storageKey = `replaylock.dev.queue:${settings.session}`;
+  const storageKey = `stillholds.dev.queue:${settings.session}`;
   const identity = (entry: Envelope): string => `${entry.client}:${entry.sequence}`;
   let restoreFailed = false;
   try {
@@ -90,7 +90,7 @@ export function startDevClient(settings: ClientSettings): void {
     try {
       if (queue.size) sessionStorage.setItem(storageKey, JSON.stringify([...queue.values()]));
       else sessionStorage.removeItem(storageKey);
-    } catch { if (!limitReported) { limitReported = true; console.warn("ReplayLock PENDING_LIMIT: browser retry storage is unavailable"); } }
+    } catch { if (!limitReported) { limitReported = true; console.warn("StillHolds PENDING_LIMIT: browser retry storage is unavailable"); } }
   }
   const hot = (import.meta as ImportMeta & { hot?: { on(name: string, handler: () => void): void } }).hot;
   function enqueue(envelope: Omit<Envelope, "sequence" | "client">): void {
@@ -117,7 +117,7 @@ export function startDevClient(settings: ClientSettings): void {
         while (queue.size) {
           const envelope = queue.values().next().value!;
           const response = await nativeFetch(settings.endpoint, {
-            method: "POST", headers: { "Content-Type": "application/json", "X-ReplayLock-Token": settings.token },
+            method: "POST", headers: { "Content-Type": "application/json", "X-StillHolds-Token": settings.token },
             body: JSON.stringify({ session: settings.session, profile, ...envelope }),
             signal: AbortSignal.timeout(4000),
           });
@@ -137,7 +137,7 @@ export function startDevClient(settings: ClientSettings): void {
   enqueue({ lifecycle: "ready" });
   if (restoreFailed) enqueue({ block: { code: "INCOMPLETE_OBSERVATION" } });
   hot?.on("vite:ws:connect", () => { void send(); });
-  hot?.on("replaylock:stop", () => {
+  hot?.on("stillholds:stop", () => {
     void (async () => {
       await flushDevRuntime(4000);
       flushCounts();
@@ -146,7 +146,7 @@ export function startDevClient(settings: ClientSettings): void {
       configureDevRuntime(undefined);
       closed = true;
       if (retry !== undefined) clearTimeout(retry);
-      if (queue.size) console.warn("ReplayLock INCOMPLETE_OBSERVATION: browser disconnected before acknowledgement");
+      if (queue.size) console.warn("StillHolds INCOMPLETE_OBSERVATION: browser disconnected before acknowledgement");
     })();
   });
   globalThis.addEventListener("pagehide", () => {
@@ -156,7 +156,7 @@ export function startDevClient(settings: ClientSettings): void {
       const body = JSON.stringify({ session: settings.session, profile, ...envelope });
       if (new TextEncoder().encode(body).byteLength > 60 * 1024) continue;
       void nativeFetch(settings.endpoint, { method: "POST", keepalive: true,
-        headers: { "Content-Type": "application/json", "X-ReplayLock-Token": settings.token }, body }).catch(() => {});
+        headers: { "Content-Type": "application/json", "X-StillHolds-Token": settings.token }, body }).catch(() => {});
     }
   });
 }

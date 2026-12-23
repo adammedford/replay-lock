@@ -22,7 +22,7 @@ const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -32,7 +32,7 @@ const runtimeProfile = {
 test("malformed and future case schemas fail closed with one stable diagnostic", async () => {
   for (const text of ["{not json", `${JSON.stringify({ schemaVersion: 2 })}\n`]) {
     await withProject(pureSource(), async (project) => {
-      await writeFile(path.join(project, ".replaylock", "cases", "bad.json"), text);
+      await writeFile(path.join(project, ".stillholds", "cases", "bad.json"), text);
       await assertBlocked(project, "CASE_SCHEMA_UNSUPPORTED bad.json");
     });
   }
@@ -57,7 +57,7 @@ test("removed capture policy and a new exclusion block before invocation", async
       expected: "CAPTURE_POLICY_CHANGED",
     },
     {
-      source: `/** @replaylock exclude reviewed removal */\nexport function target(value: number): number { throw new Error("TARGET_INVOKED"); }\n`,
+      source: `/** @stillholds exclude reviewed removal */\nexport function target(value: number): number { throw new Error("TARGET_INVOKED"); }\n`,
       expected: "CAPTURE_POLICY_CHANGED",
     },
   ];
@@ -71,11 +71,11 @@ test("removed capture policy and a new exclusion block before invocation", async
 
 test("a formerly supported export that becomes unsupported is blocked", async () => {
   const unsupportedShapes = [
-    `/** @replaylock capture */\nexport function* target(value: number): Generator<number> { throw new Error("TARGET_INVOKED"); }\n`,
-    `/** @replaylock capture */\nexport const target = (value: number): number => value, companion = 1;\n`,
-    `/** @replaylock capture */\nexport const target = (value = 1): number => value;\n`,
-    `/** @replaylock capture */\nexport const target = (...values: number[]): number => values[0] ?? 0;\n`,
-    `/** @replaylock capture */\nexport const target = ({ value }: { value: number }): number => value;\n`,
+    `/** @stillholds capture */\nexport function* target(value: number): Generator<number> { throw new Error("TARGET_INVOKED"); }\n`,
+    `/** @stillholds capture */\nexport const target = (value: number): number => value, companion = 1;\n`,
+    `/** @stillholds capture */\nexport const target = (value = 1): number => value;\n`,
+    `/** @stillholds capture */\nexport const target = (...values: number[]): number => values[0] ?? 0;\n`,
+    `/** @stillholds capture */\nexport const target = ({ value }: { value: number }): number => value;\n`,
   ];
   for (const source of unsupportedShapes) {
     await withProject(source, async (project) => {
@@ -87,14 +87,14 @@ test("a formerly supported export that becomes unsupported is blocked", async ()
 
 test("new refuting evidence and unknown effects without retained assumptions are blocked", async () => {
   await withProject(
-    `/** @replaylock capture */\nexport function target(value: number): number { return value + Math.random(); }\n`,
+    `/** @stillholds capture */\nexport function target(value: number): number { return value + Math.random(); }\n`,
     async (project) => {
       await writeAutomaticCase(project);
       await assertBlocked(project, "EFFECT_REFUTED src/calculation.ts#target");
     },
   );
   await withProject(
-    `import { helper } from "./helper.js";\n/** @replaylock capture */\nexport function target(value: number): number { return helper(value); }\n`,
+    `import { helper } from "./helper.js";\n/** @stillholds capture */\nexport function target(value: number): number { return helper(value); }\n`,
     async (project) => {
       await writeFile(
         path.join(project, "src", "helper.ts"),
@@ -138,18 +138,18 @@ test("assumption fingerprints are recomputed from current modules lockfile evide
 
 test("the complete case set is preflighted before Vitest can invoke an earlier valid case", async () => {
   await withProject(
-    `/** @replaylock capture */\nexport function target(): never { throw new Error("TARGET_INVOKED"); }\n`,
+    `/** @stillholds capture */\nexport function target(): never { throw new Error("TARGET_INVOKED"); }\n`,
     async (project) => {
       await writeAutomaticCase(project, "target", "a-valid.json");
       await writeFile(
-        path.join(project, ".replaylock", "cases", "z-invalid.json"),
+        path.join(project, ".stillholds", "cases", "z-invalid.json"),
         `${JSON.stringify({ schemaVersion: 999 })}\n`,
       );
       const result = await runVerifyPreservingCases(project);
       assert.equal(result.status, 2, output(result));
       assert.match(output(result), /CASE_SCHEMA_UNSUPPORTED z-invalid\.json/);
       assert.doesNotMatch(output(result), /TARGET_INVOKED|OUTPUT_MISMATCH|Verified 1 case/);
-      assert.deepEqual(await readdir(path.join(project, ".replaylock", "verify")), []);
+      assert.deepEqual(await readdir(path.join(project, ".stillholds", "verify")), []);
     },
   );
 });
@@ -162,15 +162,15 @@ test("multiple invalid targets report deterministically in sorted case-file orde
     assert.equal(result.status, 2, output(result));
     assert.match(output(result), /ORPHANED_CALLABLE src\/calculation\.ts#alpha/);
     assert.doesNotMatch(output(result), /#zeta|OUTPUT_MISMATCH/);
-    assert.deepEqual(await readdir(path.join(project, ".replaylock", "verify")), []);
+    assert.deepEqual(await readdir(path.join(project, ".stillholds", "verify")), []);
   });
 });
 
 async function withProject(source, body) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-preflight-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-preflight-"));
   await mkdir(path.join(project, "src"), { recursive: true });
-  await mkdir(path.join(project, ".replaylock", "cases"), { recursive: true });
-  await mkdir(path.join(project, ".replaylock", "verify"), { recursive: true });
+  await mkdir(path.join(project, ".stillholds", "cases"), { recursive: true });
+  await mkdir(path.join(project, ".stillholds", "verify"), { recursive: true });
   await writeFile(path.join(project, "package.json"), `${JSON.stringify({ type: "module" })}\n`);
   await writeFile(path.join(project, "package-lock.json"), `${lockfileText("baseline")}\n`);
   await writeFile(path.join(project, "src", "calculation.ts"), source);
@@ -182,11 +182,11 @@ async function withProject(source, body) {
 }
 
 function pureSource(exportName = "target") {
-  return `/** @replaylock capture */\nexport function ${exportName}(value: number): number { return value; }\n`;
+  return `/** @stillholds capture */\nexport function ${exportName}(value: number): number { return value; }\n`;
 }
 
 function unknownSource() {
-  return `import { opaque } from "opaque-package";\n/**\n * @replaylock capture\n * @replaylock assume-pure reviewed package boundary\n */\nexport function target(value: number): number { return opaque(value); }\n`;
+  return `import { opaque } from "opaque-package";\n/**\n * @stillholds capture\n * @stillholds assume-pure reviewed package boundary\n */\nexport function target(value: number): number { return opaque(value); }\n`;
 }
 
 function lockfileText(name) {
@@ -210,7 +210,7 @@ async function writeAutomaticCase(project, exportName = "target", filename) {
     { ...observation(), locator: { module: "src/calculation.ts", exportName } },
     digest,
   );
-  const casePath = path.join(project, ".replaylock", "cases", filename ?? `${candidate.caseId}.json`);
+  const casePath = path.join(project, ".stillholds", "cases", filename ?? `${candidate.caseId}.json`);
   await writeFile(casePath, artifactJson(toCaseArtifact(candidate)));
   return casePath;
 }
@@ -232,13 +232,13 @@ async function writeAssumedCase(project) {
     intrinsicCatalogVersion: INTRINSIC_CATALOG_VERSION,
   };
   const candidate = createCandidate(observation(assumption), digest);
-  const casePath = path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`);
+  const casePath = path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`);
   await writeFile(casePath, artifactJson(toCaseArtifact(candidate)));
   return casePath;
 }
 
 async function mutateAssumption(project, mutate) {
-  const directory = path.join(project, ".replaylock", "cases");
+  const directory = path.join(project, ".stillholds", "cases");
   const filename = (await readdir(directory))[0];
   assert.ok(filename);
   const casePath = path.join(directory, filename);
@@ -256,7 +256,7 @@ async function assertBlocked(project, diagnostic) {
   assert.match(output(result), new RegExp(escapeRegex(publicDiagnostic)));
   assert.doesNotMatch(output(result), /TARGET_INVOKED|OUTPUT_MISMATCH|Verified \d+ case/);
   assert.deepEqual(
-    await readdir(path.join(project, ".replaylock", "verify")),
+    await readdir(path.join(project, ".stillholds", "verify")),
     [],
     "blocked preflight must not create a Vitest harness",
   );
@@ -273,7 +273,7 @@ async function runVerifyPreservingCases(project) {
 }
 
 async function caseBytes(project) {
-  const directory = path.join(project, ".replaylock", "cases");
+  const directory = path.join(project, ".stillholds", "cases");
   const filenames = (await readdir(directory)).sort();
   return Promise.all(filenames.map(async (filename) => [filename, await readFile(path.join(directory, filename))]));
 }

@@ -1,8 +1,8 @@
 import { defineConfig } from "vitest/config";
-import { replaylock } from "replaylock/vite";
+import { stillholds } from "stillholds/vite";
 
 export default defineConfig({
-  plugins: [replaylock()],
+  plugins: [stillholds()],
   test: {
     include: ["test/dogfood/**/*.test.ts"],
   },

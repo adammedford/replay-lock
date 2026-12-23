@@ -70,9 +70,9 @@ test("trusted package catalog record-review-verify journey works with a real bun
     assert.match(out(reviewed), /Eligibility basis: catalog/);
     assert.match(out(reviewed), /Trusted package calls: left-pad-fixture#pad@1\.2\.3/);
 
-    const caseFiles = await jsonFiles(path.join(project, ".replaylock", "cases"));
+    const caseFiles = await jsonFiles(path.join(project, ".stillholds", "cases"));
     assert.equal(caseFiles.length, 1);
-    const artifact = JSON.parse(await readFile(path.join(project, ".replaylock", "cases", caseFiles[0]), "utf8"));
+    const artifact = JSON.parse(await readFile(path.join(project, ".stillholds", "cases", caseFiles[0]), "utf8"));
     assert.deepEqual(artifact.eligibility.packageTrust, [
       { package: "left-pad-fixture", export: "pad", matchedVersion: "1.2.3", unpinned: false },
     ]);
@@ -94,22 +94,22 @@ test("package catalog bun lockfile branch integration marker", () => {
 });
 
 async function bunProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-bun-lockfile-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-bun-lockfile-"));
   await cp(fixture, project, { recursive: true });
   await unlink(path.join(project, "package-lock.json"));
   await writeBunLock(project, "1.2.3");
   await mkdir(path.join(project, "node_modules"));
-  await symlink(root, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(root, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   await installLeftPadFixture(project);
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock } from "replaylock";
-export default defineReplayLock({
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds } from "stillholds";
+export default defineStillHolds({
   trustedPackages: [{ package: "left-pad-fixture", exports: [{ export: "pad", versions: "^1.0.0" }] }],
 });
 `);
   await writeFile(path.join(project, "src", "calculation.ts"), `
 import { pad } from "left-pad-fixture";
-/** @replaylock capture */
+/** @stillholds capture */
 export function bunTrustedCall(value: number): string {
   return pad(value, 4);
 }
@@ -139,7 +139,7 @@ async function installLeftPadFixture(project) {
 async function writeBunLock(project, version) {
   await writeFile(path.join(project, "bun.lock"), JSON.stringify({
     lockfileVersion: 1,
-    workspaces: { "": { name: "replaylock-core-fixture", dependencies: { "left-pad-fixture": "^1.0.0" } } },
+    workspaces: { "": { name: "stillholds-core-fixture", dependencies: { "left-pad-fixture": "^1.0.0" } } },
     packages: {
       "left-pad-fixture": [`left-pad-fixture@${version}`, "", {}, "sha512-fake=="],
     },
@@ -152,8 +152,8 @@ function record(project) {
 
 function run(project, arguments_, input) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cli, ...arguments_], {
     cwd: project, encoding: "utf8", env: environment, input, timeout: 30_000,
   });

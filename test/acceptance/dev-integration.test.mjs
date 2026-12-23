@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { createServer, build, normalizePath } from "vite";
 import { chromium } from "playwright";
-import { replaylock } from "../../dist/vite-plugin.js";
+import { stillholds } from "../../dist/vite-plugin.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const cli = path.join(root, "dist/cli.js");
@@ -18,10 +18,10 @@ export function owner() { function hidden(value) { return value + Math.random();
 export async function remote(url) { const response = await fetch(url); return await response.text(); }
 `;
 async function fixture() {
-  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), "replaylock-dev-")));
+  const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), "stillholds-dev-")));
   await mkdir(path.join(directory, "src"));
   await mkdir(path.join(directory, "node_modules"));
-  await symlink(root, path.join(directory, "node_modules/replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(root, path.join(directory, "node_modules/stillholds"), process.platform === "win32" ? "junction" : "dir");
   await writeFile(path.join(directory, "package.json"), JSON.stringify({ name: "dev-fixture", version: "1.0.0", type: "module", scripts: { dev: "vite --host 127.0.0.1" } }));
   await writeFile(path.join(directory, "package-lock.json"), JSON.stringify({ name: "dev-fixture", version: "1.0.0", lockfileVersion: 3, packages: { "": { name: "dev-fixture", version: "1.0.0" } } }));
   await writeFile(path.join(directory, "src/calculation.js"), source);
@@ -30,7 +30,7 @@ async function fixture() {
   return directory;
 }
 async function manifests(directory) {
-  try { return await Promise.all((await readdir(path.join(directory, ".replaylock/dev"))).filter(name => name.endsWith(".json")).map(async name => JSON.parse(await readFile(path.join(directory, ".replaylock/dev", name), "utf8")))); }
+  try { return await Promise.all((await readdir(path.join(directory, ".stillholds/dev"))).filter(name => name.endsWith(".json")).map(async name => JSON.parse(await readFile(path.join(directory, ".stillholds/dev", name), "utf8")))); }
   catch { return []; }
 }
 // The default poll budget is generous because several waits here depend on a
@@ -66,7 +66,7 @@ async function control(manifest, operation, headers = {}) {
   // error response is still surfaced unchanged.
   for (let attempt = 5; ; attempt -= 1) {
     try {
-      const response = await fetch(`${manifest.url}__replaylock/${operation}`, { method: "POST", headers: { "Content-Type": "application/json", "X-ReplayLock-Token": manifest.token, ...headers }, body: "{}" });
+      const response = await fetch(`${manifest.url}__stillholds/${operation}`, { method: "POST", headers: { "Content-Type": "application/json", "X-StillHolds-Token": manifest.token, ...headers }, body: "{}" });
       return { status: response.status, body: await response.json() };
     } catch (error) {
       if (attempt <= 1) throw error;
@@ -97,11 +97,11 @@ test("middleware HTTP hosts discover authenticated capture and replay, with life
   const host = httpServer((req,res) => vite.middlewares(req,res,()=>{res.statusCode=404;res.end();}));
   try {
     await new Promise(resolve=>host.listen(0,"127.0.0.1",resolve));
-    vite = await createServer({root:directory,configFile:false,base:"/app/",plugins:[replaylock({dev:true})],server:{middlewareMode:{server:host},hmr:{server:host},fs:{allow:[directory,root]}}});
+    vite = await createServer({root:directory,configFile:false,base:"/app/",plugins:[stillholds({dev:true})],server:{middlewareMode:{server:host},hmr:{server:host},fs:{allow:[directory,root]}}});
     assert.equal(vite.httpServer,null);
     const manifest=await until(async()=>(await manifests(directory))[0]);
     assert.equal(manifest.url,`http://127.0.0.1:${host.address().port}/app/`);
-    assert.equal((await control(manifest,"start",{"X-ReplayLock-Token":"wrong"})).status,401);
+    assert.equal((await control(manifest,"start",{"X-StillHolds-Token":"wrong"})).status,401);
     assert.equal((await control(manifest,"start")).status,200);
     const calls=await vite.ssrLoadModule("/src/calculation.js");calls.calculate(7);
     browser=await chromium.launch({headless:true});const page=await browser.newPage();
@@ -131,7 +131,7 @@ test("middleware HTTP hosts discover authenticated capture and replay, with life
 test("middleware listener publication follows late listen and external close", async () => {
   const directory=await fixture();const host=httpServer();let vite;
   try {
-    vite=await createServer({root:directory,configFile:false,plugins:[replaylock({dev:true})],server:{middlewareMode:{server:host},watch:null,ws:false}});
+    vite=await createServer({root:directory,configFile:false,plugins:[stillholds({dev:true})],server:{middlewareMode:{server:host},watch:null,ws:false}});
     assert.equal((await manifests(directory)).length,0);
     await new Promise(resolve=>host.listen(0,"127.0.0.1",resolve));
     await until(async()=>(await manifests(directory)).length===1);
@@ -143,23 +143,23 @@ test("middleware listener publication follows late listen and external close", a
 test("closing a middleware server cancels startup awaiting configuration", { timeout: 30000 }, async () => {
   const directory = await fixture(); let vite;
   const host = httpServer((req, res) => vite.middlewares(req, res, () => { res.statusCode = 404; res.end(); }));
-  const release = path.join(directory, ".replaylock/release-start");
+  const release = path.join(directory, ".stillholds/release-start");
   try {
-    await mkdir(path.join(directory, ".replaylock"), { recursive: true });
-    await writeFile(path.join(directory, "replaylock.config.mjs"), `import {existsSync,writeFileSync} from 'node:fs';
-const gate = ${JSON.stringify(path.join(directory, ".replaylock/pause-start"))};
+    await mkdir(path.join(directory, ".stillholds"), { recursive: true });
+    await writeFile(path.join(directory, "stillholds.config.mjs"), `import {existsSync,writeFileSync} from 'node:fs';
+const gate = ${JSON.stringify(path.join(directory, ".stillholds/pause-start"))};
 if (existsSync(gate)) {
-  writeFileSync(${JSON.stringify(path.join(directory, ".replaylock/start-waiting"))}, '');
+  writeFileSync(${JSON.stringify(path.join(directory, ".stillholds/start-waiting"))}, '');
   while (!existsSync(${JSON.stringify(release)})) await new Promise(resolve => setTimeout(resolve, 10));
 }
 export default {};
 `);
     await new Promise(resolve => host.listen(0, "127.0.0.1", resolve));
-    vite = await createServer({ root: directory, configFile: false, plugins: [replaylock({ dev: true })], server: { middlewareMode: { server: host }, watch: null, ws: false } });
+    vite = await createServer({ root: directory, configFile: false, plugins: [stillholds({ dev: true })], server: { middlewareMode: { server: host }, watch: null, ws: false } });
     const manifest = await until(async () => (await manifests(directory))[0]);
-    await writeFile(path.join(directory, ".replaylock/pause-start"), "");
+    await writeFile(path.join(directory, ".stillholds/pause-start"), "");
     const starting = control(manifest, "start");
-    await until(async () => (await readdir(path.join(directory, ".replaylock"))).includes("start-waiting"));
+    await until(async () => (await readdir(path.join(directory, ".stillholds"))).includes("start-waiting"));
     const closing = vite.close();
     // closeBundle marks the host closed before the blocked configuration resolves.
     await new Promise(resolve => setImmediate(resolve));
@@ -190,13 +190,13 @@ test("capture instruments authored source before other pre plugins rewrite it", 
     return `${code}\n// rewritten\n`;
   } };
   try {
-    vite = await createServer({ root: directory, configFile: false, plugins: [rewriter, replaylock({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
+    vite = await createServer({ root: directory, configFile: false, plugins: [rewriter, stillholds({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
     await vite.listen();
     const manifest = await until(async () => (await manifests(directory))[0]);
     assert.equal((await control(manifest, "start")).status, 200);
     const calls = await vite.ssrLoadModule("/src/calculation.js");
     calls.calculate(2);
-    assert.ok(received.length > 0 && received.every(code => code.includes("replaylock/dev/runtime")), "ReplayLock must transform first");
+    assert.ok(received.length > 0 && received.every(code => code.includes("stillholds/dev/runtime")), "StillHolds must transform first");
     const stopped = await control(manifest, "stop");
     assert.ok(stopped.body.candidates > 0, JSON.stringify(stopped.body));
   } finally { await vite?.close(); await rm(directory, { recursive: true, force: true }); }
@@ -204,13 +204,13 @@ test("capture instruments authored source before other pre plugins rewrite it", 
 
 test("record controller survives one reset status connection without stopping the host", {timeout:30000},async()=>{
   const directory=await fixture();let vite,controller;let polls=0;
-  const host=httpServer((req,res)=>{if(req.url==='/__replaylock/status'&&++polls===1){req.socket.destroy();return;}vite.middlewares(req,res);});
+  const host=httpServer((req,res)=>{if(req.url==='/__stillholds/status'&&++polls===1){req.socket.destroy();return;}vite.middlewares(req,res);});
   try{
-    vite=await createServer({root:directory,configFile:false,plugins:[replaylock({dev:true})],server:{middlewareMode:{server:host},watch:null,ws:false}});
+    vite=await createServer({root:directory,configFile:false,plugins:[stillholds({dev:true})],server:{middlewareMode:{server:host},watch:null,ws:false}});
     await new Promise(resolve=>host.listen(0,'127.0.0.1',resolve));
     const manifest=await until(async()=>(await manifests(directory))[0]);
     controller=running(directory,[cli,'record','--attach',manifest.url]);
-    await until(()=>controller.output().includes('ReplayLock attached'));
+    await until(()=>controller.output().includes('StillHolds attached'));
     const calls=await vite.ssrLoadModule('/src/calculation.js');calls.calculate(2);
     await until(()=>polls>=2||controller.child.exitCode!==null);
     assert.ok(polls>=2,`controller abandoned a reset status request: ${controller.output()}`);
@@ -227,16 +227,16 @@ test("record controller survives one reset status connection without stopping th
 
 test("real Vite browser and Node workloads produce reviewed cases that replay offline", { timeout: 180000 }, async () => {
   const directory = await fixture();
-  await writeFile(path.join(directory, "replaylock.config.mjs"), "export default {capture:{retention:false}};");
+  await writeFile(path.join(directory, "stillholds.config.mjs"), "export default {capture:{retention:false}};");
   const external = httpServer((_req, res) => { res.setHeader("Access-Control-Allow-Origin", "*"); res.end("observed external response"); });
   await new Promise(resolve => external.listen(0, "127.0.0.1", resolve));
   const externalUrl = `http://127.0.0.1:${external.address().port}/data`;
   let browser, vite;
   try {
-    vite = await createServer({ root: directory, configFile: false, plugins: [replaylock({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
+    vite = await createServer({ root: directory, configFile: false, plugins: [stillholds({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
     await vite.listen();
     const manifest = await until(async () => (await manifests(directory))[0]);
-    assert.equal((await control(manifest, "start", { "X-ReplayLock-Token": "incorrect" })).status, 401);
+    assert.equal((await control(manifest, "start", { "X-StillHolds-Token": "incorrect" })).status, 401);
     assert.equal((await control(manifest, "start", { Origin: "http://example.invalid" })).status, 400);
     const started = await control(manifest, "start"); assert.equal(started.status, 200, JSON.stringify(started));
     browser = await chromium.launch({ headless: true });
@@ -256,7 +256,7 @@ test("real Vite browser and Node workloads produce reviewed cases that replay of
     assert.deepEqual(errors, []);
     const stopped = await control(manifest, "stop"); assert.equal(stopped.status, 200, JSON.stringify(stopped));
     assert.ok(stopped.body.candidates >= 16, JSON.stringify(stopped));
-    const pending = path.join(directory, ".replaylock/observations/pending-v2");
+    const pending = path.join(directory, ".stillholds/observations/pending-v2");
     const cases = await Promise.all((await readdir(pending)).map(async name => JSON.parse(await readFile(path.join(pending, name), "utf8"))));
     assert.ok(cases.some(value => value.locator.kind === "nested"));
     assert.ok(cases.some(value => value.environment === "node"));
@@ -280,10 +280,10 @@ test("real Vite browser and Node workloads produce reviewed cases that replay of
 test("production build contains no capture runtime or synthetic replay exports", { timeout: 30000 }, async () => {
   const directory = await fixture();
   try {
-    const output = await build({ root: directory, configFile: false, plugins: [replaylock({ dev: true })], logLevel: "silent", build: { write: false, minify: false } });
+    const output = await build({ root: directory, configFile: false, plugins: [stillholds({ dev: true })], logLevel: "silent", build: { write: false, minify: false } });
     const chunks = (Array.isArray(output) ? output : [output]).flatMap(result => result.output).filter(chunk => chunk.type === "chunk");
     assert.ok(chunks.some(chunk => chunk.code.includes("Math.random")));
-    assert.ok(chunks.every(chunk => !/__replaylock|observeDevCall|devEffect|replaylock\/dev/.test(chunk.code)));
+    assert.ok(chunks.every(chunk => !/__stillholds|observeDevCall|devEffect|stillholds\/dev/.test(chunk.code)));
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -293,10 +293,10 @@ test("development adapters share class identity with the browser and Node applic
     await writeFile(path.join(directory, "src/calculation.js"), "export function echo(value) { return value; }");
     await writeFile(path.join(directory, "src/main.js"), "");
     await writeFile(path.join(directory, "src/amount.js"), "export class Amount { constructor(value) { this.value = value; } }");
-    await writeFile(path.join(directory, "replaylock.config.mjs"), `import {defineReplayLock,defineValueAdapter} from 'replaylock';
+    await writeFile(path.join(directory, "stillholds.config.mjs"), `import {defineStillHolds,defineValueAdapter} from 'stillholds';
 import {Amount} from './src/amount.js';
-export default defineReplayLock({valueAdapters:[defineValueAdapter({id:'example/amount',version:1,type:Amount,serialize(value){return value.value},deserialize(value){return new Amount(value)}})]});`);
-    vite = await createServer({ root: directory, configFile: false, plugins: [replaylock({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
+export default defineStillHolds({valueAdapters:[defineValueAdapter({id:'example/amount',version:1,type:Amount,serialize(value){return value.value},deserialize(value){return new Amount(value)}})]});`);
+    vite = await createServer({ root: directory, configFile: false, plugins: [stillholds({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
     await vite.listen(); const manifest = await until(async () => (await manifests(directory))[0]);
     const started = await control(manifest, "start"); assert.equal(started.status, 200, JSON.stringify(started));
     const { Amount } = await vite.ssrLoadModule("/src/amount.js");
@@ -322,7 +322,7 @@ test("HMR retains latest completed behavior and retransmission is acknowledged o
     const filename = path.join(directory, "src/calculation.js");
     await writeFile(path.join(directory, "src/main.js"), "");
     await writeFile(filename, "export function calculate(value) { return value + 1; }");
-    vite = await createServer({ root: directory, configFile: false, plugins: [replaylock({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
+    vite = await createServer({ root: directory, configFile: false, plugins: [stillholds({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
     await vite.listen();
     const manifest = await until(async () => (await manifests(directory))[0]);
     assert.equal((await control(manifest, "start")).status, 200);
@@ -332,10 +332,10 @@ test("HMR retains latest completed behavior and retransmission is acknowledged o
     page.on("console", message => transport.push(message.text()));
     let deliveries = 0;
     let original, token;
-    await page.route("**/__replaylock/observations", async route => {
+    await page.route("**/__stillholds/observations", async route => {
       if (!route.request().postDataJSON().observation) { await route.continue(); return; }
       original ??= route.request().postDataJSON();
-      token ??= route.request().headers()["x-replaylock-token"];
+      token ??= route.request().headers()["x-stillholds-token"];
       const [response] = await Promise.all([route.fetch(), route.fetch()]);
       if (++deliveries === 1) await route.abort();
       else await route.fulfill({ response });
@@ -350,10 +350,10 @@ test("HMR retains latest completed behavior and retransmission is acknowledged o
     await reloaded;
     assert.equal(await page.evaluate(async () => (await import('/src/calculation.js')).calculate(2)), 4);
     await until(async () => (await control(manifest, "status")).body.stored === 2);
-    const late = await fetch(`${manifest.url}__replaylock/observations`, { method: "POST", headers: { "X-ReplayLock-Token": token }, body: JSON.stringify({ ...original, client: "delayed-generation", sequence: 1 }) });
+    const late = await fetch(`${manifest.url}__stillholds/observations`, { method: "POST", headers: { "X-StillHolds-Token": token }, body: JSON.stringify({ ...original, client: "delayed-generation", sequence: 1 }) });
     assert.equal(late.status, 200);
     const stopped = await control(manifest, "stop"); assert.equal(stopped.status, 200, JSON.stringify(stopped));
-    const pending = path.join(directory, ".replaylock/observations/pending-v2");
+    const pending = path.join(directory, ".stillholds/observations/pending-v2");
     const names = await readdir(pending); assert.equal(names.length, 1);
     const candidate = JSON.parse(await readFile(path.join(pending, names[0]), "utf8"));
     assert.deepEqual(candidate.completion, { kind: "return", value: { kind: "number", value: 4 } });
@@ -372,7 +372,7 @@ test("full reload refreshes old and newly eligible capture modules while retaini
     await writeFile(path.join(directory, "src/unrelated.js"), "globalThis.unrelated = 9;");
     await writeFile(path.join(directory, "src/stateful.js"), "let count = 0; export function increment() { return ++count; }");
     let unrelatedTransforms = 0, statefulTransforms = 0;
-    vite = await createServer({ root: directory, configFile: false, plugins: [replaylock({ dev: true }), {
+    vite = await createServer({ root: directory, configFile: false, plugins: [stillholds({ dev: true }), {
       name: "count-unrelated-transforms",
       transform(_code, id) {
         if (id.split("?")[0] === normalizePath(path.join(directory, "src/unrelated.js"))) unrelatedTransforms++;
@@ -384,7 +384,7 @@ test("full reload refreshes old and newly eligible capture modules while retaini
     browser = await chromium.launch(); const page = await browser.newPage();
     const observations = [];
     page.on("request", request => {
-      if (request.url().endsWith("/__replaylock/observations") && request.postDataJSON()?.observation) observations.push(request.postDataJSON().observation);
+      if (request.url().endsWith("/__stillholds/observations") && request.postDataJSON()?.observation) observations.push(request.postDataJSON().observation);
     });
     const invoke = () => page.evaluate(() => globalThis.invoke());
     await page.goto(manifest.url);
@@ -416,12 +416,12 @@ test("stop reports missing browser acknowledgements and keeps sealed observation
   const directory = await fixture();
   let browser, vite;
   try {
-    vite = await createServer({ root: directory, configFile: false, plugins: [replaylock({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
+    vite = await createServer({ root: directory, configFile: false, plugins: [stillholds({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
     await vite.listen(); const manifest = await until(async () => (await manifests(directory))[0]);
     assert.equal((await control(manifest, "start")).status, 200);
     browser = await chromium.launch(); const page = await browser.newPage(); await openFirstRecordingPage(page, manifest.url); await page.click("#roll");
     await until(async () => (await control(manifest, "status")).body.stored === 4);
-    await page.route("**/__replaylock/observations", route => route.abort());
+    await page.route("**/__stillholds/observations", route => route.abort());
     const stopped = await control(manifest, "stop");
     assert.equal(stopped.status, 200); assert.ok(stopped.body.recordingBlocks > 0); assert.equal(stopped.body.candidates, 4);
   } finally { await browser?.close(); await vite?.close(); await rm(directory, { recursive: true, force: true }); }
@@ -432,12 +432,12 @@ test("browser queue overflow reaches the collector as a partial-capture diagnost
   try {
     await writeFile(path.join(directory, "src/calculation.js"), "export function echo(value) { return value; }");
     await writeFile(path.join(directory, "src/main.js"), "import {echo} from './calculation.js'; globalThis.runEcho = echo;");
-    vite = await createServer({ root: directory, configFile: false, plugins: [replaylock({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
+    vite = await createServer({ root: directory, configFile: false, plugins: [stillholds({ dev: true })], server: { host: "127.0.0.1", port: 0, fs: { allow: [directory, root] } } });
     await vite.listen(); const manifest = await until(async () => (await manifests(directory))[0]);
     assert.equal((await control(manifest, "start")).status, 200);
     browser = await chromium.launch(); const page = await browser.newPage(); await openFirstRecordingPage(page, manifest.url);
     let disconnected = true;
-    await page.route("**/__replaylock/observations", route => disconnected ? route.abort() : route.continue());
+    await page.route("**/__stillholds/observations", route => disconnected ? route.abort() : route.continue());
     await page.evaluate(() => { for (let index = 0; index < 1001; index++) globalThis.runEcho(7); });
     disconnected = false;
     // The diagnostic follows up to 1,000 sequential uploads. A controlled 40 ms
@@ -455,13 +455,13 @@ for (const mode of ["launch", "attach", "recover"]) test(`CLI ${mode} records a 
   const directory = await fixture();
   let browser, owner, recorder;
   try {
-    await writeFile(path.join(directory, "vite.config.mjs"), `import {replaylock} from 'replaylock/vite'; export default {plugins:[replaylock({dev:true})],server:{fs:{allow:${JSON.stringify([directory, root])}}}};`);
+    await writeFile(path.join(directory, "vite.config.mjs"), `import {stillholds} from 'stillholds/vite'; export default {plugins:[stillholds({dev:true})],server:{fs:{allow:${JSON.stringify([directory, root])}}}};`);
     const viteCli = path.join(root, "node_modules/vite/bin/vite.js");
     if (mode === "attach") owner = running(directory, [viteCli, "--host", "127.0.0.1", "--port", "0"]);
     else recorder = running(directory, [cli, "record", "--", process.execPath, viteCli, "--host", "127.0.0.1", "--port", "0"]);
     const manifest = await until(async () => (await manifests(directory))[0]);
     if (mode === "attach") recorder = running(directory, [cli, "record", "--attach", manifest.url]);
-    await until(() => recorder.output().includes("ReplayLock attached"));
+    await until(() => recorder.output().includes("StillHolds attached"));
     browser = await chromium.launch(); const page = await browser.newPage();
     await openFirstRecordingPage(page, manifest.url);
     await page.waitForFunction(() => typeof document.querySelector("#roll")?.onclick === "function");
@@ -482,7 +482,7 @@ for (const mode of ["launch", "attach", "recover"]) test(`CLI ${mode} records a 
       else recorder.child.kill("SIGTERM");
       const stopped = await recorder.completed; assert.equal(stopped.status, 0, stopped.output);
     }
-    const pending = path.join(directory, ".replaylock/observations/pending-v2");
+    const pending = path.join(directory, ".stillholds/observations/pending-v2");
     const candidates = await Promise.all((await readdir(pending)).map(async name => JSON.parse(await readFile(path.join(pending, name), "utf8"))));
     assert.equal(candidates.length, 4);
     assert.ok(candidates.every(candidate => candidate.provenance.captureStatus === (mode === "recover" ? "partial" : "complete")));
@@ -509,10 +509,10 @@ test('externally stopped npm-launched recording releases its application before 
     const directory=await fixture();let recorder,manifest;
     try{
       await writeFile(path.join(directory,'package.json'),JSON.stringify({name:'dev-fixture',version:'1.0.0',type:'module',scripts:{dev:`node ${JSON.stringify(viteCli)} --host 127.0.0.1 --port 0`}}));
-      await writeFile(path.join(directory,'vite.config.mjs'),`import {replaylock} from 'replaylock/vite'; export default {plugins:[replaylock({dev:true})],server:{fs:{allow:${JSON.stringify([directory,root])}}}};`);
+      await writeFile(path.join(directory,'vite.config.mjs'),`import {stillholds} from 'stillholds/vite'; export default {plugins:[stillholds({dev:true})],server:{fs:{allow:${JSON.stringify([directory,root])}}}};`);
       recorder=running(directory,[cli,'record','--','npm','run','dev']);
       manifest=await until(async()=>(await manifests(directory))[0]);
-      await until(()=>recorder.output().includes('ReplayLock attached'));
+      await until(()=>recorder.output().includes('StillHolds attached'));
       let response;
       try{response=await fetch(manifest.url);}
       catch(error){if(attempt>1&&torndown(error))continue;throw error;}
@@ -544,8 +544,8 @@ test('interrupted startup escalates only its unresponsive launched command', {ti
   await new Promise(resolve=>unrelated.listen(0,'127.0.0.1',resolve));
   try{
     const childFile=path.join(directory,'stubborn.mjs');
-    await writeFile(path.join(directory,'vite.config.mjs'),`import {replaylock} from 'replaylock/vite'; export default {plugins:[replaylock({dev:true})],server:{fs:{allow:${JSON.stringify([directory,root])}}}};`);
-    await writeFile(childFile,`import {mkdirSync,writeFileSync,realpathSync} from 'node:fs';process.on('SIGTERM',()=>{});mkdirSync('.replaylock/dev',{recursive:true});writeFileSync('.replaylock/dev/server-'+process.pid+'-'+process.env.REPLAYLOCK_DEV_START+'.json',JSON.stringify({root:realpathSync(process.cwd()),launch:process.env.REPLAYLOCK_DEV_START,pid:process.pid,url:'http://127.0.0.1:65534/',token:'not-ready'}));writeFileSync('stubborn.pid',String(process.pid));setInterval(()=>{},1000);`);
+    await writeFile(path.join(directory,'vite.config.mjs'),`import {stillholds} from 'stillholds/vite'; export default {plugins:[stillholds({dev:true})],server:{fs:{allow:${JSON.stringify([directory,root])}}}};`);
+    await writeFile(childFile,`import {mkdirSync,writeFileSync,realpathSync} from 'node:fs';process.on('SIGTERM',()=>{});mkdirSync('.stillholds/dev',{recursive:true});writeFileSync('.stillholds/dev/server-'+process.pid+'-'+process.env.STILLHOLDS_DEV_START+'.json',JSON.stringify({root:realpathSync(process.cwd()),launch:process.env.STILLHOLDS_DEV_START,pid:process.pid,url:'http://127.0.0.1:65534/',token:'not-ready'}));writeFileSync('stubborn.pid',String(process.pid));setInterval(()=>{},1000);`);
     recorder=running(directory,[cli,'record','--',process.execPath,childFile]);
     pid=Number(await until(async()=>{try{return await readFile(path.join(directory,'stubborn.pid'),'utf8');}catch{return null;}}).catch(error=>{throw Error(`${error.message}: ${recorder.output()}`);}));
     recorder.child.kill('SIGTERM');recorder.child.kill('SIGTERM');

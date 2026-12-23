@@ -25,7 +25,7 @@ export function iteratorRandom(value: number): number {
 }
 
 export function writeInToString(value: number): string {
-  return String({ toString() { writeFileSync("replaylock-false-safe.txt", "x"); return "s"; } }) + value;
+  return String({ toString() { writeFileSync("stillholds-false-safe.txt", "x"); return "s"; } }) + value;
 }
 
 export function helperAsToString(value: number): string {
