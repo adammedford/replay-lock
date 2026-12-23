@@ -15,31 +15,31 @@ const calculationSource = `async function helperDouble(value) {
   return value * 2;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export async function asyncSafe(value) {
   return { doubled: await helperDouble(value), tag: "ok" };
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const asyncArrowSafe = async (value) => value + 1;
 
-/** @replaylock capture */
+/** @stillholds capture */
 export async function asyncThrows(value) {
   if (value < 0) throw "negative-value";
   return value;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export async function* asyncGeneratorUnsupported(value) {
   yield value;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function* generatorUnsupported(value) {
   yield value;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function syncReturnsUnawaitedPromise(value) {
   return helperDouble(value);
 }
@@ -67,13 +67,13 @@ test("natural async behavior", async () => {
 `;
 
 test("async captured functions record eligible candidates, reject generator shapes, and preserve the unawaited-promise skip", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-async-journey-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-async-journey-"));
   await cp(fixtureRoot, project, { recursive: true });
   await writeFile(path.join(project, "src", "calculation.js"), calculationSource);
   await writeFile(path.join(project, "test", "calculation.test.ts"), testSource);
   const nodeModules = path.join(project, "node_modules");
   await mkdir(nodeModules);
-  await symlink(root, path.join(nodeModules, "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(root, path.join(nodeModules, "stillholds"), process.platform === "win32" ? "junction" : "dir");
   try {
     const recorded = runCli(project, "record", ["--", process.execPath, vitestPath, "run", "--config", "vitest.config.ts"]);
     const recordedOutput = output(recorded);
@@ -82,7 +82,7 @@ test("async captured functions record eligible candidates, reject generator shap
     assert.equal(recorded.status, 2, recordedOutput);
     assert.match(recordedOutput, /UNSUPPORTED_CALLABLE src\/calculation\.js:\d+:\d+: annotated callable is not a directly exported named synchronous function/);
 
-    const pendingDirectory = path.join(project, ".replaylock", "observations", "pending");
+    const pendingDirectory = path.join(project, ".stillholds", "observations", "pending");
     const pendingFiles = (await readdir(pendingDirectory)).filter((name) => name.endsWith(".json")).sort();
     const candidates = await Promise.all(
       pendingFiles.map(async (filename) => JSON.parse(await readFile(path.join(pendingDirectory, filename), "utf8"))),
@@ -142,8 +142,8 @@ function runCli(project, command, extra) {
 
 function scrubbedEnvironment() {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return environment;
 }
 

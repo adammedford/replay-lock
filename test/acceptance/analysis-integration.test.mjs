@@ -56,7 +56,7 @@ test("direct known effects cannot be laundered through an assumption", () => {
 
 test("excluded callees and reachable module initialization still refute their callers", () => {
   const excluded = analyze({
-    "entry.ts": `/** @replaylock exclude reviewed boundary */
+    "entry.ts": `/** @stillholds exclude reviewed boundary */
 function hiddenEffect() { return Math.random(); }
 export function root() { return hiddenEffect(); }`,
   });

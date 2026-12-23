@@ -62,7 +62,7 @@ export function resolveDevOptions(input: DevOptions = {}): ResolvedDevOptions {
     capture: {
       mode: capture.mode ?? "automatic",
       include: strings(capture.include, ["**/*"]),
-      exclude: strings(capture.exclude, ["**/node_modules/**", "**/.replaylock/**", "**/dist/**", "**/test/**", "**/tests/**", "**/*.test.*", "**/*.spec.*", "**/*.config.*"]),
+      exclude: strings(capture.exclude, ["**/node_modules/**", "**/.stillholds/**", "**/dist/**", "**/test/**", "**/tests/**", "**/*.test.*", "**/*.spec.*", "**/*.config.*"]),
       retention: resolveDevRetention(capture.retention),
     },
     effects: {
@@ -115,7 +115,7 @@ export async function loadDevConfiguration(root: string, resolvedVite?: Pick<Res
   const configurationPath = await findProjectConfiguration(root);
   if (!configurationPath) return { options: { ...resolveDevOptions(), ...host }, adapters: [] };
   const loaded = await loadConfigFromFile({ command: "serve", mode: "development" }, configurationPath, root, "silent");
-  if (!loaded) throw new Error("INVALID_POLICY: ReplayLock configuration could not be loaded");
+  if (!loaded) throw new Error("INVALID_POLICY: StillHolds configuration could not be loaded");
   const config = loaded.config as DevOptions & { valueAdapters?: DevAdapter[] };
   if (config.valueAdapters !== undefined && !Array.isArray(config.valueAdapters)) throw new Error("VALUE_ADAPTER_INVALID");
   return { options: { ...resolveDevOptions(config), ...host }, adapters: config.valueAdapters ?? [], configurationPath };

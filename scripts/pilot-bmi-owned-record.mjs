@@ -11,7 +11,7 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 const root = await realpath(process.argv[2]);
 const output = path.resolve(process.argv[3]);
 const port = Number(process.argv[4] ?? 43187);
-assert.ok(process.argv[5], 'pass the packed ReplayLock tarball as the fourth argument');
+assert.ok(process.argv[5], 'pass the packed StillHolds tarball as the fourth argument');
 const tarball = path.resolve(process.argv[5]);
 assert.ok(Number.isInteger(port) && port > 0 && port < 65536);
 assert.equal(sha256(await readFile(path.join(root, 'package.json'))), 'c7c895e812ffa46c06d65766e01e82397fbcac48bc35f28f1f4230804b397198');
@@ -28,9 +28,9 @@ async function listenerOpen() {
 }
 async function discover() {
   try {
-    for (const name of await readdir(path.join(root, '.replaylock/dev'))) {
+    for (const name of await readdir(path.join(root, '.stillholds/dev'))) {
       if (!name.endsWith('.json')) continue;
-      const manifest = JSON.parse(await readFile(path.join(root, '.replaylock/dev', name), 'utf8'));
+      const manifest = JSON.parse(await readFile(path.join(root, '.stillholds/dev', name), 'utf8'));
       if (new URL(manifest.url).port === String(port) && manifest.launch) return manifest;
     }
   } catch {}
@@ -48,7 +48,7 @@ function runBrowser(url) {
   });
 }
 
-const cli = path.join(root, 'node_modules/replaylock/dist/cli.js');
+const cli = path.join(root, 'node_modules/stillholds/dist/cli.js');
 const child = spawn(process.execPath, [cli, 'record', '--', 'npm', 'run', 'dev', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
   cwd: root, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
   env: { ...process.env, PATH: path.dirname(process.execPath) + path.delimiter + process.env.PATH },
@@ -56,7 +56,7 @@ const child = spawn(process.execPath, [cli, 'record', '--', 'npm', 'run', 'dev',
 let transcript = '', exited = false, closed = false, exitCode = null, manifest, stopped;
 const report = { schemaVersion: 1, generatedAt: new Date().toISOString(), sourceRevision: '5b32cf94ed51ab00c43a2d98ffb410270bbeebd4',
   source: { packageJsonSha256: sha256(await readFile(path.join(root, 'package.json'))), lockfileSha256: sha256(await readFile(path.join(root, 'package-lock.json'))) },
-  artifact: { tarballSha256: sha256(await readFile(tarball)), installedDevServerSha256: sha256(await readFile(path.join(root, 'node_modules/replaylock/dist/dev-server.js'))) },
+  artifact: { tarballSha256: sha256(await readFile(tarball)), installedDevServerSha256: sha256(await readFile(path.join(root, 'node_modules/stillholds/dist/dev-server.js'))) },
   environment: { node: process.versions.node, platform: process.platform, arch: process.arch },
   runnerSha256: sha256(await readFile(fileURLToPath(import.meta.url))), workflowRunnerSha256: sha256(await readFile(fileURLToPath(new URL('./pilot-bmi-browser.mjs', import.meta.url)))) };
 child.stdout.on('data', data => { transcript += data; });
@@ -67,12 +67,12 @@ try {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline && !exited) {
     manifest = await discover();
-    if (manifest && transcript.includes(`ReplayLock attached to ${manifest.url}`)) break;
+    if (manifest && transcript.includes(`StillHolds attached to ${manifest.url}`)) break;
     await pause(100);
   }
   assert.ok(manifest && !exited, 'PLUGIN_NOT_ACTIVE');
   report.workflow = await runBrowser(manifest.url);
-  const response = await fetch(`${manifest.url}__replaylock/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ReplayLock-Token': manifest.token }, body: '{}', signal: AbortSignal.timeout(20000) });
+  const response = await fetch(`${manifest.url}__stillholds/stop`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-StillHolds-Token': manifest.token }, body: '{}', signal: AbortSignal.timeout(20000) });
   stopped = await response.json();
   assert.equal(response.status, 200, stopped.code);
   report.recording = { observations: stopped.observations, candidates: stopped.candidates, recordingBlocks: stopped.recordingBlocks, session: stopped.session };

@@ -76,7 +76,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     sourceGraphDigest: project.analysis.sourceGraphDigest,
   };
   if (!module || targets.length === 0) return { ...analysis, code: options.code, map: null };
-  let prefix = "__replaylock_dev";
+  let prefix = "__stillholds_dev";
   while (options.code.includes(prefix)) prefix += "_";
   const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`;
   const byNode = new Map(targets.map((candidate) => [candidate.node, candidate]));
@@ -173,7 +173,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     ts.forEachChild(node, replace);
   };
   replace(module.sourceFile);
-  const importText = `import { observeDevCall as ${observe}, withDevContext as ${context}, devEffect as ${effect} } from ${JSON.stringify(options.runtimeImport ?? "replaylock/dev/runtime")};\n`;
+  const importText = `import { observeDevCall as ${observe}, withDevContext as ${context}, devEffect as ${effect} } from ${JSON.stringify(options.runtimeImport ?? "stillholds/dev/runtime")};\n`;
   // Preserve an executable script's shebang.
   if (options.code.startsWith("#!")) edits.appendLeft(options.code.indexOf("\n") + 1, importText);
   else edits.prepend(importText);

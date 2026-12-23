@@ -10,11 +10,11 @@ const output = path.resolve(process.argv[3]);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 assert.equal(sha256(await readFile(path.join(root, 'package.json'))), 'c7c895e812ffa46c06d65766e01e82397fbcac48bc35f28f1f4230804b397198');
 assert.equal(sha256(await readFile(path.join(root, 'package-lock.json'))), '88da2115c10d3147f76e603ab25660382103543b24d5a68201d92721570488b5');
-const cli = path.join(root, 'node_modules/replaylock/dist/cli.js');
+const cli = path.join(root, 'node_modules/stillholds/dist/cli.js');
 const guard = fileURLToPath(new URL('./pilot-offline-guard.mjs', import.meta.url));
 const source = path.join(root, 'src/utils/bmiCalculator.ts');
 const original = await readFile(source, 'utf8');
-const cases = await Promise.all((await readdir(path.join(root, '.replaylock/cases'))).filter(name => name.endsWith('.json')).map(async name => JSON.parse(await readFile(path.join(root, '.replaylock/cases', name), 'utf8'))));
+const cases = await Promise.all((await readdir(path.join(root, '.stillholds/cases'))).filter(name => name.endsWith('.json')).map(async name => JSON.parse(await readFile(path.join(root, '.stillholds/cases', name), 'utf8'))));
 // calculateBMI became capturable with the P1-P6 analyzer changes.
 assert.deepEqual(cases.map(item => item.locator.namePath.at(-1)).sort(), ['calculateBMI', 'getBMICategory', 'getHealthSuggestions']);
 assert.ok(cases.every(item => item.environment === 'browser' && item.trace.length === 0));

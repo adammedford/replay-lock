@@ -1,9 +1,9 @@
-# Example GitHub Actions workflow for gating a merge on `replaylock verify`.
+# Example GitHub Actions workflow for gating a merge on `stillholds verify`.
 #
 # Copy both this file and report-verify-exit.sh into your own project's
-# `.github/workflows/`. It assumes `replaylock` is a dependency and accepted
-# cases live under `.replaylock/cases/` in your repository, matching the
-# "Artifacts and privacy" section of ReplayLock's README.
+# `.github/workflows/`. It assumes `stillholds` is a dependency and accepted
+# cases live under `.stillholds/cases/` in your repository, matching the
+# "Artifacts and privacy" section of StillHolds' README.
 #
 # Exit-code contract (see docs/ci.md for the full explanation):
 #   0 - every accepted case verified; nothing to do.
@@ -12,9 +12,9 @@
 #       diff in the step log above the summary.
 #   2 - infrastructure, configuration, or policy failure (a stale assumption,
 #       an orphaned callable, an invalid adapter or trusted-package catalog,
-#       a storage failure). Block the merge, but investigate ReplayLock's own
+#       a storage failure). Block the merge, but investigate StillHolds' own
 #       setup rather than assuming application behavior actually changed.
-name: ReplayLock verify
+name: StillHolds verify
 
 on:
   pull_request:
@@ -25,11 +25,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: replaylock-verify-${{ github.event.pull_request.number || github.run_id }}
+  group: stillholds-verify-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  replaylock-verify:
+  stillholds-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,10 +47,10 @@ jobs:
 
       - run: npm ci
 
-      - name: replaylock verify
+      - name: stillholds verify
         run: |
           set +e
-          npx replaylock verify
+          npx stillholds verify
           code=$?
           set -e
           bash "$GITHUB_WORKSPACE/.github/workflows/report-verify-exit.sh" "$code"

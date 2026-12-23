@@ -1,10 +1,10 @@
-# ReplayLock
+# StillHolds
 
 [![CI](https://github.com/adammedford/replay-lock/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adammedford/replay-lock/actions/workflows/ci.yml)
 
-ReplayLock records calls during local development or Vitest workloads, asks a human to review them, and replays the accepted behavior in isolation. The result is a **reviewed characterization case** (or regression case), not a generated correctness test.
+StillHolds records calls during local development or Vitest workloads, asks a human to review them, and replays the accepted behavior in isolation. The result is a **reviewed characterization case** (or regression case), not a generated correctness test.
 
-ReplayLock's static analysis and runtime checks can classify a supported callable as **likely-safe**. That classification is a conservative eligibility judgment, not proof of purity, determinism, or correctness. Keep intentional unit and integration tests for the behavior your application is meant to have.
+StillHolds' static analysis and runtime checks can classify a supported callable as **likely-safe**. That classification is a conservative eligibility judgment, not proof of purity, determinism, or correctness. Keep intentional unit and integration tests for the behavior your application is meant to have.
 
 ## Development recording
 
@@ -12,18 +12,18 @@ For a Vite development server, install the plugin in `vite.config.ts`:
 
 ```ts
 import { defineConfig } from "vite";
-import { replaylock } from "replaylock/vite";
+import { stillholds } from "stillholds/vite";
 
-export default defineConfig({ plugins: [replaylock({ dev: true })] });
+export default defineConfig({ plugins: [stillholds({ dev: true })] });
 ```
 
 ```sh
-replaylock record -- npm run dev
+stillholds record -- npm run dev
 # Or attach to an already running server with that plugin:
-replaylock record --attach http://localhost:5173/
+stillholds record --attach http://localhost:5173/
 # Use the application, then Ctrl-C to stop and drain the recording.
-replaylock review
-replaylock verify
+stillholds review
+stillholds verify
 ```
 
 Development mode automatically selects supported exported, private, and stateless named nested functions. Each call records its arguments, completion, and supported external reads: randomness, clocks, GET/HEAD fetches, file reads, and individually enabled environment variables. A fresh random draw still occurs during every live invocation; replay supplies that invocation's recorded draw. Identical arguments with different external inputs produce distinct V2 cases.
@@ -36,55 +36,55 @@ See [Development recording](docs/development-recording.md) for configuration, su
 
 V1 is intentionally narrow: Node 22 with Vite and Vitest, directly exported named function declarations or exported const functions/arrows — synchronous or `async`, but never a generator or async generator — and local development or test workloads. Browser, production, customer-data, raw Node-loader, worker, VM-realm, and non-Vitest integrations are outside the V1 compatibility boundary.
 
-Register ReplayLock's Vite plugin in the configuration used by Vitest:
+Register StillHolds' Vite plugin in the configuration used by Vitest:
 
 ```ts
 // vitest.config.ts
 import { defineConfig } from "vitest/config";
-import { replaylock } from "replaylock/vite";
+import { stillholds } from "stillholds/vite";
 
-export default defineConfig({ plugins: [replaylock()] });
+export default defineConfig({ plugins: [stillholds()] });
 ```
 
 ## Source directives
 
-Put ReplayLock directives in the JSDoc for a supported exported callable:
+Put StillHolds directives in the JSDoc for a supported exported callable:
 
 ```ts
-/** @replaylock capture */
+/** @stillholds capture */
 export function total(left: number, right: number): number {
   return left + right;
 }
 
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed deterministic wrapper
+ * @stillholds capture
+ * @stillholds assume-pure reviewed deterministic wrapper
  */
 export const normalizedTotal = (values: number[]) => normalize(values).reduce((a, b) => a + b, 0);
 
-/** @replaylock exclude reads the system clock */
+/** @stillholds exclude reads the system clock */
 export function currentLabel(): string {
   return new Date().toISOString();
 }
 ```
 
-- `@replaylock capture` selects a callable for recording and verification.
-- `@replaylock assume-pure <nonempty reason>` records a human-reviewed assumption for unknown evidence. It cannot override known refuting evidence and becomes stale when its evidence fingerprint changes.
-- `@replaylock exclude <nonempty reason>` prevents capture. Effects from an excluded callee still propagate to callers.
+- `@stillholds capture` selects a callable for recording and verification.
+- `@stillholds assume-pure <nonempty reason>` records a human-reviewed assumption for unknown evidence. It cannot override known refuting evidence and becomes stale when its evidence fingerprint changes.
+- `@stillholds exclude <nonempty reason>` prevents capture. Effects from an excluded callee still propagate to callers.
 
 Malformed directives and empty reasons fail closed.
 
 ## Record, review, verify
 
-ReplayLock has three commands:
+StillHolds has three commands:
 
 ```text
-replaylock record -- vitest run
-replaylock review
-replaylock verify
+stillholds record -- vitest run
+stillholds review
+stillholds verify
 ```
 
-`record` first scans project source and applies the same directive, call-graph, and assumption-fingerprint analysis used by Vite instrumentation. It does not launch the wrapped command when there is no capture target, every requested target is blocked, project/session setup fails, or adapter configuration is invalid. With at least one eligible target, it runs the command after `--` and observes eligible calls naturally; ReplayLock never calls a target merely to manufacture an observation. Blocked targets make requested coverage partial while independent eligible targets still run and can produce safe candidates. A successful plugin handshake with no invocation is a valid zero-candidate recording, but a missing handshake fails with `PLUGIN_NOT_ACTIVE`.
+`record` first scans project source and applies the same directive, call-graph, and assumption-fingerprint analysis used by Vite instrumentation. It does not launch the wrapped command when there is no capture target, every requested target is blocked, project/session setup fails, or adapter configuration is invalid. With at least one eligible target, it runs the command after `--` and observes eligible calls naturally; StillHolds never calls a target merely to manufacture an observation. Blocked targets make requested coverage partial while independent eligible targets still run and can produce safe candidates. A successful plugin handshake with no invocation is a valid zero-candidate recording, but a missing handshake fails with `PLUGIN_NOT_ACTIVE`.
 
 `review` displays each pending candidate's callable, arguments, return or throw completion, eligibility evidence, provenance, and occurrence count. Accept, reject, or skip each candidate explicitly. Acceptance writes a deterministic case; later behavior is an explicit old/new replacement decision, never an automatic expected-value update. A fourth answer, `af` (accept remaining in this file), still prints every subsequent same-module candidate's full review output before accepting it — a keystroke-saving convenience over the same per-candidate atomic write, never a way to accept a candidate without seeing it.
 
@@ -103,14 +103,14 @@ Naming the leaf is what makes this sound. A single epsilon shared across a whole
 ## Scan
 
 ```text
-replaylock scan
+stillholds scan
 ```
 
-`scan` reports capture eligibility for every directly exported function across the project, whether or not it already carries a `@replaylock` directive, using the same source-policy and call-graph analysis `record`'s preflight runs. It launches no Vitest process, requires no Vite configuration, writes nothing under `.replaylock/`, and always exits `0`: it is a report, not a gate. Each line names the export's status — `SCAN_ELIGIBLE`, `SCAN_NEEDS_REVIEW` (unknown effects, no retained assumption), `SCAN_INELIGIBLE` (refuted, with the leading reason code), `SCAN_UNSUPPORTED_SHAPE`, or `SCAN_EXCLUDED` — followed by a project-wide summary count. Use it before wiring the Vite plugin into Vitest at all, to see how much of a codebase is worth annotating.
+`scan` reports capture eligibility for every directly exported function across the project, whether or not it already carries a `@stillholds` directive, using the same source-policy and call-graph analysis `record`'s preflight runs. It launches no Vitest process, requires no Vite configuration, writes nothing under `.stillholds/`, and always exits `0`: it is a report, not a gate. Each line names the export's status — `SCAN_ELIGIBLE`, `SCAN_NEEDS_REVIEW` (unknown effects, no retained assumption), `SCAN_INELIGIBLE` (refuted, with the leading reason code), `SCAN_UNSUPPORTED_SHAPE`, or `SCAN_EXCLUDED` — followed by a project-wide summary count. Use it before wiring the Vite plugin into Vitest at all, to see how much of a codebase is worth annotating.
 
 ### Supported captured values
 
-Arguments and completions must fit ReplayLock's built-in canonical model: `null`,
+Arguments and completions must fit StillHolds' built-in canonical model: `null`,
 booleans, finite numbers, strings, dense arrays, and ordinary plain records, plus any
 class covered by a registered [Value Adapter](docs/value-adapters.md). Everything else
 is blocked as `UNSUPPORTED_VALUE` rather than approximated, including `undefined`
@@ -125,23 +125,23 @@ from `verify`.
 
 ## Artifacts and privacy
 
-Pending candidates live under `.replaylock/observations/pending/`; blocked reports and session data remain under `.replaylock/observations/`. They are ignored by Git, written with owner-only permissions where supported, and may be incomplete after interrupted recording. Accepted cases are deterministic, versioned JSON under `.replaylock/cases/*.json`; they contain the locator, canonical arguments and completion, exact comparison contract, eligibility evidence, source and lockfile provenance, and runtime profile, but not timestamps, commands, environment variables, worker IDs, or occurrence counts. Verification and adapter-validation scratch data under `.replaylock/verify/`, `.replaylock/validate/`, and `.replaylock/catalog/` is ephemeral and ignored.
+Pending candidates live under `.stillholds/observations/pending/`; blocked reports and session data remain under `.stillholds/observations/`. They are ignored by Git, written with owner-only permissions where supported, and may be incomplete after interrupted recording. Accepted cases are deterministic, versioned JSON under `.stillholds/cases/*.json`; they contain the locator, canonical arguments and completion, exact comparison contract, eligibility evidence, source and lockfile provenance, and runtime profile, but not timestamps, commands, environment variables, worker IDs, or occurrence counts. Verification and adapter-validation scratch data under `.stillholds/verify/`, `.stillholds/validate/`, and `.stillholds/catalog/` is ephemeral and ignored.
 
-Record **only development or test workloads** with synthetic or otherwise non-sensitive values. Privacy checks are defense in depth, not a guarantee. A human must inspect every displayed argument, completion, adapter payload, and accepted artifact before committing it. Never record production or customer data. ReplayLock does not upload source, captured values, cases, or pilot metrics and introduces no telemetry.
+Record **only development or test workloads** with synthetic or otherwise non-sensitive values. Privacy checks are defense in depth, not a guarantee. A human must inspect every displayed argument, completion, adapter payload, and accepted artifact before committing it. Never record production or customer data. StillHolds does not upload source, captured values, cases, or pilot metrics and introduces no telemetry.
 
 ## Exit codes
 
-- `0`: the requested ReplayLock operation succeeded. Observation-scoped blocks can coexist with a clean successful recording when requested coverage remains complete.
+- `0`: the requested StillHolds operation succeeded. Observation-scoped blocks can coexist with a clean successful recording when requested coverage remains complete.
 - `1`: one or more accepted cases failed behavioral verification, including an output/completion mismatch or an actual completion that cannot be safely adapted.
 - `2`: usage, policy, analysis, instrumentation, schema, storage, configuration, or replay infrastructure failed. Partial requested coverage also fails with `2` when the wrapped command otherwise succeeds.
 
-For `record`, a nonzero wrapped-command status remains the process status; ReplayLock diagnostics are still reported. ReplayLock uses `2` only when the wrapped command itself succeeded.
+For `record`, a nonzero wrapped-command status remains the process status; StillHolds diagnostics are still reported. StillHolds uses `2` only when the wrapped command itself succeeded.
 
-See [Gating CI on replaylock verify](docs/ci.md) for a copy-pasteable GitHub Actions example that routes on this contract.
+See [Gating CI on stillholds verify](docs/ci.md) for a copy-pasteable GitHub Actions example that routes on this contract.
 
 ## Stable diagnostics
 
-Stable uppercase diagnostic codes are the machine-routable part of terminal reporting; explanatory wording may evolve. When ReplayLock has a more specific implementation reason, it reports the public code first and retains the granular reason after it (for example, `REPLAY_SAFETY_REGRESSION EFFECT_REFUTED`). CI should route on the first code and may display the reason for diagnosis.
+Stable uppercase diagnostic codes are the machine-routable part of terminal reporting; explanatory wording may evolve. When StillHolds has a more specific implementation reason, it reports the public code first and retains the granular reason after it (for example, `REPLAY_SAFETY_REGRESSION EFFECT_REFUTED`). CI should route on the first code and may display the reason for diagnosis.
 
 - Source and eligibility: `NO_CAPTURE_TARGET`, `NO_ELIGIBLE_TARGET`, `PROJECT_ANALYSIS_FAILED`, `INVALID_POLICY`, `UNSUPPORTED_CALLABLE`, `UNKNOWN_EFFECT`, `KNOWN_EFFECT` (record preflight), `EFFECT_REFUTED` (accepted-case verification), `ASSERTION_CONFLICT`, `STALE_ASSERTION`, `CAPTURE_POLICY_CHANGED`, `MISSING_ASSUMPTION`.
 - Activation and sessions: `SESSION_SETUP_FAILED`, `PLUGIN_NOT_ACTIVE`, `SESSION_PARTIAL`, `INCOMPLETE_OBSERVATION`.
@@ -159,25 +159,25 @@ Diagnostics never intentionally include blocked captured content. See [Troublesh
 
 ## Project configuration
 
-Projects needing class or domain values can add `replaylock.config.ts` (also `.mts`, `.js`, `.mjs`, `.cts`, or `.cjs`):
+Projects needing class or domain values can add `stillholds.config.ts` (also `.mts`, `.js`, `.mjs`, `.cts`, or `.cjs`):
 
 ```ts
-import { defineReplayLock } from "replaylock";
-import { moneyAdapter } from "./src/money.replaylock.js";
+import { defineStillHolds } from "stillholds";
+import { moneyAdapter } from "./src/money.stillholds.js";
 
-export default defineReplayLock({ valueAdapters: [moneyAdapter] });
+export default defineStillHolds({ valueAdapters: [moneyAdapter] });
 ```
 
 Adapter modules are development-only trust boundaries and must load through the recording module graph without initialization effects. Registration changes encodability only; it never overrides purity or effect evidence.
 
 ## Trusted packages
 
-A call into a package import (`import { get } from "lodash"`) contributes unknown `PACKAGE_CALL` evidence by default; ReplayLock ships no built-in opinion about which npm packages are pure. A project can declare a trusted-package catalog naming specific package exports it vouches for, each bound to a semver range checked against the version resolved from the project's lockfile:
+A call into a package import (`import { get } from "lodash"`) contributes unknown `PACKAGE_CALL` evidence by default; StillHolds ships no built-in opinion about which npm packages are pure. A project can declare a trusted-package catalog naming specific package exports it vouches for, each bound to a semver range checked against the version resolved from the project's lockfile:
 
 ```ts
-import { defineReplayLock } from "replaylock";
+import { defineStillHolds } from "stillholds";
 
-export default defineReplayLock({
+export default defineStillHolds({
   trustedPackages: [
     { package: "lodash", exports: [{ export: "get", versions: "^4.17.0" }] },
   ],
@@ -192,6 +192,6 @@ Before broader adoption, use the telemetry-free [manual pilot checklist](docs/pi
 
 See [Contributing](CONTRIBUTING.md) for the development toolchain, verification commands, and pull-request workflow. Report vulnerabilities through the private channel described in the [security policy](SECURITY.md), not a public issue.
 
-ReplayLock is [MIT licensed](LICENSE). The package remains private to prevent npm publication; source availability is not an npm release.
+StillHolds is [MIT licensed](LICENSE). The package remains private to prevent npm publication; source availability is not an npm release.
 
-Development capture now supports bounded retention and value-free session reports. Use `replaylock scan --dev --json` to inspect eligibility and source explanations, then `replaylock report --session <id> --json` to inspect invocation counts, exclusions and sampling. See [development recording](docs/development-recording.md), [performance/conformance](docs/performance.md), and the [public pilots](docs/pilots/README.md).
+Development capture now supports bounded retention and value-free session reports. Use `stillholds scan --dev --json` to inspect eligibility and source explanations, then `stillholds report --session <id> --json` to inspect invocation counts, exclusions and sampling. See [development recording](docs/development-recording.md), [performance/conformance](docs/performance.md), and the [public pilots](docs/pilots/README.md).

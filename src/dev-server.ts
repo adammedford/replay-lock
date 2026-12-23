@@ -18,8 +18,8 @@ import type { DevRetentionSnapshot } from "./dev-retention.js";
 import { createDevSessionReport, parseDevCounts, parseDevMetadata, readDevSessionReport } from "./dev-report.js";
 import type { DevActivity, DevBlock, DevObservation, DevRetentionPolicy, DevRuntimeProfile } from "./dev-contract.js";
 
-const prefix = "__replaylock";
-const virtualRuntime = "virtual:replaylock/dev-runtime";
+const prefix = "__stillholds";
+const virtualRuntime = "virtual:stillholds/dev-runtime";
 const runtimePath = fileURLToPath(new URL("./dev-runtime.js", import.meta.url));
 const clientPath = fileURLToPath(new URL("./dev-client.js", import.meta.url));
 const packageRoot = realpathSync.native(path.resolve(path.dirname(runtimePath), ".."));
@@ -28,7 +28,7 @@ interface Manifest { root: string; url: string; token: string; pid: number; laun
 interface StoredObservation { observation: DevObservation; profile: DevRuntimeProfile }
 
 export function devRecordingPlugin(): Plugin {
-  const launch = process.env.REPLAYLOCK_DEV_START;
+  const launch = process.env.STILLHOLDS_DEV_START;
   let root = "";
   let server: ViteDevServer | undefined;
   let disposeHost = async (): Promise<void> => {};
@@ -58,7 +58,7 @@ export function devRecordingPlugin(): Plugin {
   const recordBlock = (block: DevBlock): void => {
     blocks++;
     report?.block(block);
-    if (!diagnostics.has(block.code)) { diagnostics.add(block.code); console.error(`ReplayLock ${block.code}`); }
+    if (!diagnostics.has(block.code)) { diagnostics.add(block.code); console.error(`StillHolds ${block.code}`); }
   };
   function checkpoint(): Promise<void> {
     const write = pendingWrites.then(async () => {
@@ -153,12 +153,12 @@ export function devRecordingPlugin(): Plugin {
     requireOpenHost();
     const eligible = reports.reduce((count, report) => count + report.targets.length, 0);
     if (!eligible) throw new Error("NO_ELIGIBLE_TARGET");
-    console.log(`ReplayLock: ${eligible} eligible environment targets; ${reports.reduce((count, report) => count + report.diagnostics.length, 0)} skipped findings`);
+    console.log(`StillHolds: ${eligible} eligible environment targets; ${reports.reduce((count, report) => count + report.diagnostics.length, 0)} skipped findings`);
     session = randomUUID(); sessionToken = randomBytes(32).toString("hex");
     retention = await loadDevRetention(root, configuration.options.capture.retention);
     requireOpenHost();
     report = createDevSessionReport(session);
-    sessionDirectory = path.join(root, ".replaylock", "observations", "dev-sessions", session);
+    sessionDirectory = path.join(root, ".stillholds", "observations", "dev-sessions", session);
     await makeStateDirectory(sessionDirectory);
     await atomicWrite(path.join(sessionDirectory, "metadata.json"), JSON.stringify({ lockfileDigest, profiles, pid: process.pid, retention: retention.policy }));
     requireOpenHost();
@@ -170,12 +170,12 @@ export function devRecordingPlugin(): Plugin {
     requireOpenHost();
     try { await configureNode(); requireOpenHost(); }
     catch (error) { recording = false; accepting = false; configureDevRuntime(undefined); invalidate(); throw error; }
-    console.log(`ReplayLock RECORDING ${session}`);
+    console.log(`StillHolds RECORDING ${session}`);
   }
   async function stop(): Promise<unknown> {
     if (!recording) throw new Error("SESSION_NOT_ACTIVE");
     stopping = true; recording = false;
-    server?.ws.send({ type: "custom", event: "replaylock:stop", data: {} });
+    server?.ws.send({ type: "custom", event: "stillholds:stop", data: {} });
     await Promise.all([flushDevRuntime(5000), new Promise(resolve => setTimeout(resolve, 5000))]);
     accepting = false;
     configureDevRuntime(undefined);
@@ -197,7 +197,7 @@ export function devRecordingPlugin(): Plugin {
     invalidate();
     await project.close();
     stopping = false;
-    console.log(`ReplayLock: recorded ${observations.length} completed observations; ${result.candidates} pending candidates`);
+    console.log(`StillHolds: recorded ${observations.length} completed observations; ${result.candidates} pending candidates`);
     return completed;
   }
   function endpoint(): string { return `${server?.config.base ?? "/"}${prefix}`; }
@@ -210,7 +210,7 @@ export function devRecordingPlugin(): Plugin {
       if (request.headers.origin && new URL(request.headers.origin).host !== request.headers.host) throw new Error("INVALID_ORIGIN");
       const ingestion = requestedPath === `${endpoint()}/observations`;
       const expectedToken = ingestion ? sessionToken : controlToken;
-      if (!expectedToken || !tokensEqual(request.headers["x-replaylock-token"], expectedToken)) throw new Error("UNAUTHORIZED");
+      if (!expectedToken || !tokensEqual(request.headers["x-stillholds-token"], expectedToken)) throw new Error("UNAUTHORIZED");
       if (request.method !== "POST") throw new Error("METHOD_NOT_ALLOWED");
       const payload = await readBody(request);
       if (ingestion) {
@@ -269,13 +269,13 @@ export function devRecordingPlugin(): Plugin {
     }
   }
   return {
-    name: "replaylock:dev", enforce: "pre", apply: "serve",
-    config() { return { optimizeDeps: { exclude: ["replaylock"] }, ssr: { external: ["replaylock"] } }; },
+    name: "stillholds:dev", enforce: "pre", apply: "serve",
+    config() { return { optimizeDeps: { exclude: ["stillholds"] }, ssr: { external: ["stillholds"] } }; },
     async configResolved(config) { root = realpathSync.native(config.root); configuration = await loadDevConfiguration(root, config); project = createDevAnalysisClient(root, configuration.options); },
     async configureServer(vite) {
       server = vite;
       const metadataChange = (file: string): void => {
-        if (!recording || file.includes(`${path.sep}.replaylock${path.sep}`)) return;
+        if (!recording || file.includes(`${path.sep}.stillholds${path.sep}`)) return;
         const cacheDirectory = path.resolve(server!.config.cacheDir);
         if (file === cacheDirectory || file.startsWith(`${cacheDirectory}${path.sep}`)) return;
         const relative = path.relative(root, file);
@@ -299,7 +299,7 @@ export function devRecordingPlugin(): Plugin {
         if ("setSecureContext" in host!) throw new Error("INSTRUMENTATION_UNSUPPORTED: development recording requires a local HTTP listener");
         const hostname = address.family === "IPv6" ? "[::1]" : "127.0.0.1";
         const url = `http://${hostname}:${address.port}${server!.config.base}`;
-        manifestPath = path.join(root, ".replaylock", "dev", `server-${process.pid}-${randomUUID()}.json`);
+        manifestPath = path.join(root, ".stillholds", "dev", `server-${process.pid}-${randomUUID()}.json`);
         await atomicWrite(manifestPath, JSON.stringify({ root, url, token: controlToken, pid: process.pid, ...(launch ? { launch } : {}) } satisfies Manifest));
       };
       const listening = (): void => {
@@ -353,7 +353,7 @@ export function devRecordingPlugin(): Plugin {
         // plugins' generated overlays must not trigger whole-project analysis for
         // excluded modules or introduce new recording targets behind discovery.
         const currentGeneration = String(generation).padStart(10, "0");
-        const result = await project.transformAuthored({ root, id, code, environment, generation: currentGeneration, options: configuration.options, runtimeImport: environment === "browser" ? virtualRuntime : "replaylock/dev/runtime" }).catch(error => {
+        const result = await project.transformAuthored({ root, id, code, environment, generation: currentGeneration, options: configuration.options, runtimeImport: environment === "browser" ? virtualRuntime : "stillholds/dev/runtime" }).catch(error => {
           if (!recording || currentGeneration !== String(generation).padStart(10, "0")) return null;
           throw error;
         });
@@ -365,7 +365,7 @@ export function devRecordingPlugin(): Plugin {
       },
     },
     async handleHotUpdate(context) {
-      if (context.file.includes("/.replaylock/")) return [];
+      if (context.file.includes("/.stillholds/")) return [];
       const relative = path.relative(root, context.file);
       if (recording && !relative.startsWith("..") && !path.isAbsolute(relative) && !context.file.startsWith(`${server!.config.cacheDir}/`) && !context.file.includes("/node_modules/") && /\.[cm]?[jt]sx?$/.test(context.file)) {
         const updateGeneration = ++generation;
@@ -447,7 +447,7 @@ export async function hasDevelopmentPlugin(root: string): Promise<boolean> {
   async function contains(plugins: unknown): Promise<boolean> {
     const resolved = await plugins;
     if (Array.isArray(resolved)) { for (const plugin of resolved) if (await contains(plugin)) return true; }
-    else if (resolved && typeof resolved === "object" && "name" in resolved && resolved.name === "replaylock:dev") return true;
+    else if (resolved && typeof resolved === "object" && "name" in resolved && resolved.name === "stillholds:dev") return true;
     return false;
   }
   return contains(loaded.config.plugins);
@@ -459,9 +459,9 @@ export async function recordDevelopment(root: string, args: string[]): Promise<n
   const attach = controlArgs.indexOf("--attach");
   const command = separator >= 0 ? args.slice(separator + 1) : [];
   const url = attach >= 0 ? controlArgs[attach + 1] : undefined;
-  if (attach >= 0 && (!url || command.length)) throw new Error("Usage: replaylock record --attach <local Vite URL>");
+  if (attach >= 0 && (!url || command.length)) throw new Error("Usage: stillholds record --attach <local Vite URL>");
   if (url && (!isLocalHost(new URL(url).host) || new URL(url).protocol !== "http:")) throw new Error("LOCAL_ONLY: attach requires a local HTTP Vite URL");
-  if (!url && !command.length) throw new Error("Usage: replaylock record -- npm run dev");
+  if (!url && !command.length) throw new Error("Usage: stillholds record -- npm run dev");
   const launch = randomUUID();
   let child: ChildProcess | undefined, childStatus: number | undefined, childError: Error | undefined;
   let manifest: Manifest | undefined;
@@ -472,7 +472,7 @@ export async function recordDevelopment(root: string, args: string[]): Promise<n
     if (!url) {
       const executable = process.platform === "win32" && /^npm(?:\.cmd)?$/i.test(command[0]!) ? process.execPath : command[0]!;
       const childArgs = executable !== command[0] ? [process.env.npm_execpath ?? path.join(path.dirname(process.execPath), "node_modules/npm/bin/npm-cli.js"), ...command.slice(1)] : command.slice(1);
-      child = spawn(executable, childArgs, { cwd: root, stdio: "inherit", detached: process.platform !== "win32", env: { ...process.env, REPLAYLOCK_DEV_START: launch } });
+      child = spawn(executable, childArgs, { cwd: root, stdio: "inherit", detached: process.platform !== "win32", env: { ...process.env, STILLHOLDS_DEV_START: launch } });
       child.once("exit", (code, signal) => { childStatus = signal ? 2 : code ?? 2; });
       child.once("error", error => { childError = error; });
     }
@@ -485,14 +485,14 @@ export async function recordDevelopment(root: string, args: string[]): Promise<n
       if (childError) throw childError;
       if (childStatus !== undefined) return childStatus || 2;
       if (signaled) throw new Error("SESSION_INTERRUPTED: recording stopped before development listener was ready");
-      throw new Error("PLUGIN_NOT_ACTIVE: no active local ReplayLock dev plugin was found");
+      throw new Error("PLUGIN_NOT_ACTIVE: no active local StillHolds dev plugin was found");
     }
     async function control(operation: string): Promise<Record<string, unknown>> {
       let response: Response;
       for (let attempt = 0; ; attempt++) {
         try {
           response = await fetch(`${manifest!.url}${prefix}/${operation}`, { method: "POST",
-            headers: { "Content-Type": "application/json", "X-ReplayLock-Token": manifest!.token }, body: "{}", signal: AbortSignal.timeout(20000) });
+            headers: { "Content-Type": "application/json", "X-StillHolds-Token": manifest!.token }, body: "{}", signal: AbortSignal.timeout(20000) });
           break;
         } catch (error) {
           const cause = error && typeof error === "object" && "cause" in error ? error.cause : undefined;
@@ -508,7 +508,7 @@ export async function recordDevelopment(root: string, args: string[]): Promise<n
       return result;
     }
     if (url) await control("start");
-    console.log(`ReplayLock attached to ${manifest.url}; press Ctrl-C to stop recording`);
+    console.log(`StillHolds attached to ${manifest.url}; press Ctrl-C to stop recording`);
     let externallyStopped: Record<string, unknown> | undefined;
     let nextStatus = Date.now() + 1000;
     while (!signaled && childStatus === undefined && !externallyStopped) {
@@ -558,7 +558,7 @@ async function finishOwnedCommand(child: ChildProcess): Promise<void> {
   if (active()) throw new Error("PROCESS_CLEANUP_FAILED: launched development command did not exit");
 }
 async function removeLaunchManifest(root: string, launch: string, pid?: number): Promise<void> {
-  const directory = path.join(root, ".replaylock", "dev");
+  const directory = path.join(root, ".stillholds", "dev");
   let names: string[]; try { names = await readdir(directory); } catch { return; }
   for (const name of names.filter(name => /^server-\d+-[a-f0-9-]+\.json$/.test(name))) {
     const file = path.join(directory, name);
@@ -569,7 +569,7 @@ async function removeLaunchManifest(root: string, launch: string, pid?: number):
   }
 }
 async function findManifest(root: string, url: string | undefined, launch: string): Promise<Manifest | undefined> {
-  const directory = path.join(root, ".replaylock", "dev");
+  const directory = path.join(root, ".stillholds", "dev");
   let names: string[]; try { names = await readdir(directory); } catch { return undefined; }
   for (const name of names.filter(name => name.endsWith(".json"))) {
     try {
@@ -586,8 +586,8 @@ async function findManifest(root: string, url: string | undefined, launch: strin
 
 /** Recover only sealed observations; never invent completions from interrupted calls. */
 export async function recoverDevelopment(root: string, id: string | undefined): Promise<number> {
-  if (!id || !/^[a-f0-9-]{36}$/.test(id)) throw new Error("Usage: replaylock record --recover <session-id>");
-  const directory = path.join(root, ".replaylock", "observations", "dev-sessions", id);
+  if (!id || !/^[a-f0-9-]{36}$/.test(id)) throw new Error("Usage: stillholds record --recover <session-id>");
+  const directory = path.join(root, ".stillholds", "observations", "dev-sessions", id);
   const metadata = JSON.parse(await readFile(path.join(directory, "metadata.json"), "utf8")) as { lockfileDigest: string; profiles: Record<"node" | "browser", DevRuntimeProfile>; pid?: number; retention?: false | DevRetentionPolicy };
   if (metadata.pid) {
     let alive = false;

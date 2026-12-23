@@ -1,12 +1,12 @@
 # Value Adapters
 
-A Value Adapter lets ReplayLock encode a class or domain value without teaching the domain class about ReplayLock. It is a developer trust contract, not reflection, generic JSON conversion, a purity override, or proof that omitted state is irrelevant.
+A Value Adapter lets StillHolds encode a class or domain value without teaching the domain class about StillHolds. It is a developer trust contract, not reflection, generic JSON conversion, a purity override, or proof that omitted state is irrelevant.
 
 ## Define and register an adapter
 
 ```ts
-// src/money.replaylock.ts — development/test-only module
-import { defineValueAdapter } from "replaylock";
+// src/money.stillholds.ts — development/test-only module
+import { defineValueAdapter } from "stillholds";
 import { Money } from "./money.js";
 
 export const moneyAdapter = defineValueAdapter({
@@ -26,11 +26,11 @@ export const moneyAdapter = defineValueAdapter({
 });
 ```
 
-Register it from `replaylock.config.ts` with `defineReplayLock({ valueAdapters: [moneyAdapter] })`.
+Register it from `stillholds.config.ts` with `defineStillHolds({ valueAdapters: [moneyAdapter] })`.
 
-Use a stable namespaced `id` describing the wire identity rather than a constructor or file name. `version` is a positive integer for that payload contract. ReplayLock matches the registered class token by exact worker-local prototype: subclasses, proxies, cross-realm copies, and lookalike prototypes do not match.
+Use a stable namespaced `id` describing the wire identity rather than a constructor or file name. `version` is a positive integer for that payload contract. StillHolds matches the registered class token by exact worker-local prototype: subclasses, proxies, cross-realm copies, and lookalike prototypes do not match.
 
-The serialized payload may contain only ReplayLock's built-in canonical values. It cannot contain another adapted value, a cycle, or a repeated alias that would change identity topology. Ordinary size, graph, unsupported-value, and secret checks apply. Review shows the adapter ID, version, and canonical payload rather than constructor internals.
+The serialized payload may contain only StillHolds' built-in canonical values. It cannot contain another adapted value, a cycle, or a repeated alias that would change identity topology. Ordinary size, graph, unsupported-value, and secret checks apply. Review shows the adapter ID, version, and canonical payload rather than constructor internals.
 
 ## Trust contract
 
@@ -41,9 +41,9 @@ Both `serialize` and `deserialize` must be:
 - **side-effect-free** — no I/O, application mutation, logging, clocks, randomness, or ambient-state changes; and
 - **complete for callable-observable state** — the canonical payload contains every part of the value that the recorded callable can observe.
 
-ReplayLock cannot prove or sandbox these properties. A violating serializer runs at the observation boundary; ReplayLock can catch a thrown error and stop later capture callbacks, but cannot undo mutation, I/O, disclosure, or other effects the adapter already caused. A violating deserializer or incomplete payload can alter reconstructed behavior. Nondeterminism can create unstable identities, round-trip failures, or false regressions. Omitted state can create a false-safe characterization case that passes while meaningful behavior was lost.
+StillHolds cannot prove or sandbox these properties. A violating serializer runs at the observation boundary; StillHolds can catch a thrown error and stop later capture callbacks, but cannot undo mutation, I/O, disclosure, or other effects the adapter already caused. A violating deserializer or incomplete payload can alter reconstructed behavior. Nondeterminism can create unstable identities, round-trip failures, or false regressions. Omitted state can create a false-safe characterization case that passes while meaningful behavior was lost.
 
-ReplayLock validates every retained adapted entry and completion in an isolated post-recording process. Validation deserializes a fresh payload, requires the exact registered prototype, then reserializes and requires byte-identical canonical payload. Before verification invokes any target, every adapted argument and expected completion must resolve and pass the same checks. These checks validate conformance; they do not prove the trust contract.
+StillHolds validates every retained adapted entry and completion in an isolated post-recording process. Validation deserializes a fresh payload, requires the exact registered prototype, then reserializes and requires byte-identical canonical payload. Before verification invokes any target, every adapted argument and expected completion must resolve and pass the same checks. These checks validate conformance; they do not prove the trust contract.
 
 ## Evolution workflow
 
@@ -57,6 +57,6 @@ For an incompatible wire change:
 4. Verify the new accepted set.
 5. Explicitly delete the obsolete argument-version case and verify again.
 
-Argument adapter versions participate in case identity, so old and new cases can coexist during review. A completion-only version change is an explicit replacement. ReplayLock does not migrate payloads, fall back across versions, or silently retire artifacts. A missing or incompatible adapter fails verification before business behavior runs.
+Argument adapter versions participate in case identity, so old and new cases can coexist during review. A completion-only version change is an explicit replacement. StillHolds does not migrate payloads, fall back across versions, or silently retire artifacts. A missing or incompatible adapter fails verification before business behavior runs.
 
 Keep adapters beside their domain types in dedicated development-only modules, register them centrally, and avoid initialization effects, mocks, or duplicate class module instances during recording.

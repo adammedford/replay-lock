@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { spawn } from 'node:child_process';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
-import { replaylock } from '../../dist/vite-plugin.js';
+import { stillholds } from '../../dist/vite-plugin.js';
 import { createDevSessionReport, parseDevCounts, parseDevReport } from '../../dist/dev-report.js';
 import { fixture, put, jsonFiles, control, until, library, command, digest } from '../helpers/dev-fixture.mjs';
 const source=`export function roll(n) { return n + Math.random(); }
@@ -72,7 +72,7 @@ export default {plugins:[{
   const lifecycle=await readFile(path.join(root,'lifecycle.txt'),'utf8');
   assert.match(lifecycle,/buildEnd\n/);assert.match(lifecycle,/closeBundle\n/);
   await put(root,'lifecycle.txt','');
-  await put(root,'replaylock.config.mjs','export default {capture:{retention:{maxPerGroup:0}}};');
+  await put(root,'stillholds.config.mjs','export default {capture:{retention:{maxPerGroup:0}}};');
   const failed=await boundedScan(root);
   assert.equal(failed.timedOut,false,'invalid policy must still close configuration resources');
   assert.equal(failed.status,2);assert.match(failed.stderr,/INVALID_POLICY/);
@@ -84,16 +84,16 @@ test('public JSON scan and session report distinguish invocation, rejection, omi
   const scan=await command(root,['scan','--dev','--json']);assert.equal(scan.status,0,scan.output);
   const parsed=JSON.parse(scan.output);assert.equal(parsed.schemaVersion,1);assert.equal(parsed.environments.length,2);
   const finding=parsed.environments.flatMap(e=>e.diagnostics).find(d=>d.locator.namePath[0]==='blocked');assert.ok(finding.position.line>0);assert.ok(finding.position.column>0);
-  const server=await createServer({root,configFile:false,logLevel:'silent',plugins:[replaylock({dev:true})],server:{host:'127.0.0.1',port:0,fs:{allow:[root,library]}}});
+  const server=await createServer({root,configFile:false,logLevel:'silent',plugins:[stillholds({dev:true})],server:{host:'127.0.0.1',port:0,fs:{allow:[root,library]}}});
   t.after(()=>server.close());await server.listen();
-  const manifest=await until(async()=>(await jsonFiles(root,'.replaylock/dev'))[0]);const started=await control(manifest,'start');
+  const manifest=await until(async()=>(await jsonFiles(root,'.stillholds/dev'))[0]);const started=await control(manifest,'start');
   const browser=await chromium.launch({headless:true});t.after(()=>browser.close());const page=await browser.newPage();
   let countAttempts=0,observationFailed=false,failTarget;
   const nativeRename=fs.promises.rename;
   const renameMock=t.mock.method(fs.promises,'rename',async(from,to)=>{if(to===failTarget){failTarget=undefined;throw Object.assign(new Error('EIO'),{code:'EIO'});}return nativeRename(from,to);});syncBuiltinESMExports();
   t.after(()=>{renameMock.mock.restore();syncBuiltinESMExports();});
-  const sidecarPath=path.join(root,'.replaylock/observations/dev-sessions',started.session,'report.json');
-  await page.route('**/__replaylock/observations',async route=>{
+  const sidecarPath=path.join(root,'.stillholds/observations/dev-sessions',started.session,'report.json');
+  await page.route('**/__stillholds/observations',async route=>{
     const payload=route.request().postDataJSON();
     if(payload.observation&&!observationFailed){
       observationFailed=true;failTarget=path.join(path.dirname(sidecarPath),'0000000001.json');const failed=await route.fetch();assert.equal(failed.status(),400,await failed.text());await route.fulfill({response:failed});
@@ -118,7 +118,7 @@ test('public JSON scan and session report distinguish invocation, rejection, omi
   const unused=report.rows.find(r=>r.environment==='browser'&&r.locator.namePath[0]==='unused');assert.equal(unused.execution,'unexercised');assert.equal(unused.invoked,0);
   const blocked=report.rows.find(r=>r.environment==='browser'&&r.locator.namePath[0]==='blocked');assert.equal(blocked.execution,'unknown');assert.equal(blocked.invoked,null);
   assert.ok((await command(root,['report','--session',started.session])).output.includes('omitted=4'));
-  const sidecar=JSON.parse(await readFile(path.join(root,'.replaylock/observations/dev-sessions',started.session,'report.json'),'utf8'));assert.deepEqual(sidecar,report);
+  const sidecar=JSON.parse(await readFile(path.join(root,'.stillholds/observations/dev-sessions',started.session,'report.json'),'utf8'));assert.deepEqual(sidecar,report);
 });
 test('count completeness never infers delivery from observations; report projection ignores arbitrary captured fields',()=>{
   const session='00000000-0000-4000-a000-000000000000',metadata={locator:{module:'a.js',kind:'export',namePath:['a']},environment:'browser',generation:'1',sourceGraphDigest:digest};

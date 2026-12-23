@@ -24,8 +24,8 @@ function passedEpicReport(){
 test('pilot host integration preserves application logic and rejects changed source',()=>{
   const source="const app = express()\nconst vite = createServer({server: { middlewareMode: true }})\nconst server = app.listen(portToUse, () => { console.log('ready') })";
   const changed=attachEpicMiddlewareHost(source);
-  assert.match(changed,/middlewareMode: \{ server: replaylockPilotHttpServer \}/);
-  assert.match(changed,/hmr: \{ server: replaylockPilotHttpServer \}/);
+  assert.match(changed,/middlewareMode: \{ server: stillholdsPilotHttpServer \}/);
+  assert.match(changed,/hmr: \{ server: stillholdsPilotHttpServer \}/);
   assert.match(changed,/listen\(portToUse, '127.0.0.1'/);
   assert.match(changed,/console.log\('ready'\)/);
   assert.throws(()=>attachEpicMiddlewareHost(changed),/PILOT_HOST_SOURCE_CHANGED/);

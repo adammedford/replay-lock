@@ -80,7 +80,7 @@ async function main(arguments_: string[]): Promise<number> {
       return runScanProcess(rest);
     case "report": {
       const id = rest[0] === "--session" ? rest[1] : undefined;
-      if (!id || rest.length > 3 || (rest[2] !== undefined && rest[2] !== "--json")) throw new Error("Usage: replaylock report --session <id> [--json]");
+      if (!id || rest.length > 3 || (rest[2] !== undefined && rest[2] !== "--json")) throw new Error("Usage: stillholds report --session <id> [--json]");
       const report = await readDevSessionReport(process.cwd(), id);
       console.log(rest.includes("--json") ? JSON.stringify(report, null, 2) : formatDevReport(report));
       return 0;
@@ -101,7 +101,7 @@ async function record(arguments_: string[]): Promise<number> {
   const childArguments = separator >= 0 ? arguments_.slice(separator + 1) : [];
   const [childCommand, ...childRest] = childArguments;
   if (!childCommand) {
-    console.error("Usage: replaylock record -- <vitest-backed command>");
+    console.error("Usage: stillholds record -- <vitest-backed command>");
     return 2;
   }
 
@@ -133,7 +133,7 @@ async function record(arguments_: string[]): Promise<number> {
     printSourceDiagnostic(diagnostic);
   }
   if (recordingPreflight.captureTargets === 0) {
-    console.error("NO_CAPTURE_TARGET: no @replaylock capture target was found");
+    console.error("NO_CAPTURE_TARGET: no @stillholds capture target was found");
     return 2;
   }
   if (recordingPreflight.eligibleTargets === 0) {
@@ -151,7 +151,7 @@ async function record(arguments_: string[]): Promise<number> {
 
   const sessionDirectory = path.join(
     root,
-    ".replaylock",
+    ".stillholds",
     "observations",
     "sessions",
     randomUUID(),
@@ -251,7 +251,7 @@ async function record(arguments_: string[]): Promise<number> {
         }
       }
       observations = retainedObservations;
-      const pendingDirectory = path.join(root, ".replaylock", "observations", "pending");
+      const pendingDirectory = path.join(root, ".stillholds", "observations", "pending");
       await makeStateDirectory(pendingDirectory);
       const acceptedCases = await readAcceptedCases(root);
       const observedCandidates = observations.map((observation) =>
@@ -282,7 +282,7 @@ async function record(arguments_: string[]): Promise<number> {
           .update(JSON.stringify(block), "utf8")
           .digest("hex");
         await atomicWrite(
-          path.join(root, ".replaylock", "observations", "blocked", `${identity}.json`),
+          path.join(root, ".stillholds", "observations", "blocked", `${identity}.json`),
           `${JSON.stringify({ state: "blocked", block }, null, 2)}\n`,
           { durable: true },
         );
@@ -335,7 +335,7 @@ async function readAdapterDiagnostics(sessionDirectory: string, token: string): 
 }
 
 async function readAcceptedCases(root: string): Promise<CaseArtifact[]> {
-  const directory = path.join(root, ".replaylock", "cases");
+  const directory = path.join(root, ".stillholds", "cases");
   const cases: CaseArtifact[] = [];
   for (const filename of await jsonFiles(directory)) {
     const text = await readFile(path.join(directory, filename), "utf8");
@@ -367,11 +367,11 @@ function recordingEnvironment(
   sessionToken: string,
 ): NodeJS.ProcessEnv {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   if (active) {
-    environment.REPLAYLOCK_SESSION_DIR = sessionDirectory;
-    environment.REPLAYLOCK_SESSION_TOKEN = sessionToken;
+    environment.STILLHOLDS_SESSION_DIR = sessionDirectory;
+    environment.STILLHOLDS_SESSION_TOKEN = sessionToken;
   }
   return environment;
 }
@@ -418,14 +418,14 @@ function formatUnhandledDiagnostic(error: unknown): string {
 
 async function review(): Promise<number> {
   const root = process.cwd();
-  const pendingDirectory = path.join(root, ".replaylock", "observations", "pending");
+  const pendingDirectory = path.join(root, ".stillholds", "observations", "pending");
   const candidates = await Promise.all((await jsonFiles(pendingDirectory)).map(async (filename) => ({
     filename,
     candidate: parseCandidate(await readFile(path.join(pendingDirectory, filename), "utf8")),
   })));
   candidates.sort((left, right) => compareReviewCandidates(left.candidate, right.candidate));
   if (candidates.length === 0) {
-    if ((await jsonFiles(path.join(root, ".replaylock", "observations", "pending-v2"))).length) return reviewDevCandidates(root);
+    if ((await jsonFiles(path.join(root, ".stillholds", "observations", "pending-v2"))).length) return reviewDevCandidates(root);
     console.log("No pending candidates");
     return 0;
   }
@@ -481,7 +481,7 @@ async function review(): Promise<number> {
         }
       }
     }
-    if ((await jsonFiles(path.join(root, ".replaylock", "observations", "pending-v2"))).length) return await reviewDevCandidates(root, decisions);
+    if ((await jsonFiles(path.join(root, ".stillholds", "observations", "pending-v2"))).length) return await reviewDevCandidates(root, decisions);
   } finally {
     terminal.close();
   }
@@ -495,7 +495,7 @@ interface PendingReviewEntry {
 
 async function printCandidateForReview(root: string, entry: PendingReviewEntry): Promise<void> {
   console.log(formatCandidateReview(entry.candidate));
-  const casePath = path.join(root, ".replaylock", "cases", `${entry.candidate.caseId}.json`);
+  const casePath = path.join(root, ".stillholds", "cases", `${entry.candidate.caseId}.json`);
   const existingText = await readTextIfPresent(casePath);
   if (existingText !== undefined) {
     const replacement = describeReplacement(parseCase(existingText), entry.candidate);
@@ -510,7 +510,7 @@ async function acceptPendingCandidate(
   entry: PendingReviewEntry,
   comparison?: ToleranceComparison,
 ): Promise<void> {
-  const casePath = path.join(root, ".replaylock", "cases", `${entry.candidate.caseId}.json`);
+  const casePath = path.join(root, ".stillholds", "cases", `${entry.candidate.caseId}.json`);
   let artifact: CaseArtifact;
   try {
     artifact = await acceptReviewedCandidate(casePath, entry.candidate, comparison);
@@ -536,7 +536,7 @@ async function chooseTolerance(
   ask: (prompt: string) => Promise<string>,
 ): Promise<ToleranceComparison | undefined> {
   const existingText = await readTextIfPresent(
-    path.join(root, ".replaylock", "cases", `${entry.candidate.caseId}.json`),
+    path.join(root, ".stillholds", "cases", `${entry.candidate.caseId}.json`),
   );
   const existing = existingText === undefined ? undefined : parseCase(existingText);
   const choices = toleranceChoices(entry.candidate, existing);
@@ -578,14 +578,14 @@ async function chooseTolerance(
 
 /**
  * A read-only, static eligibility report: no session, no Vitest invocation,
- * no writes under `.replaylock/`. Safe to run against a project that has
- * never wired ReplayLock's Vite plugin in at all. Always exits `0`; this is
+ * no writes under `.stillholds/`. Safe to run against a project that has
+ * never wired StillHolds' Vite plugin in at all. Always exits `0`; this is
  * a report, never a gate.
  */
 async function scan(arguments_: string[]): Promise<number> {
   const root = process.cwd();
   if (arguments_.includes("--dev") || await hasDevelopmentPlugin(root)) {
-    if (arguments_.some(argument => argument !== "--dev" && argument !== "--json")) throw new Error("Usage: replaylock scan --dev [--json]");
+    if (arguments_.some(argument => argument !== "--dev" && argument !== "--json")) throw new Error("Usage: stillholds scan --dev [--json]");
     const { options } = await loadDevConfiguration(root);
     const reports = [];
     for (const environment of ["node", "browser"] as const) {
@@ -653,7 +653,7 @@ function scanStatusCode(status: ScanStatus): string {
 
 async function verify(): Promise<number> {
   const root = process.cwd();
-  const caseDirectory = path.join(root, ".replaylock", "cases");
+  const caseDirectory = path.join(root, ".stillholds", "cases");
   const caseFiles = await jsonFiles(caseDirectory);
   if (caseFiles.length === 0) {
     console.log("No accepted cases");
@@ -817,7 +817,7 @@ function runChild(
 }
 
 function printUsage(): void {
-  console.error("Usage: replaylock <record|review|verify|scan|report>");
+  console.error("Usage: stillholds <record|review|verify|scan|report>");
 }
 
 /**

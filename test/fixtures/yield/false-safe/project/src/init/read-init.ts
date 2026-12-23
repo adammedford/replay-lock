@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const config = readFileSync("replaylock-config.json", "utf8");
+const config = readFileSync("stillholds-config.json", "utf8");
 
 export function besideConfigRead(value: number): number {
   return value;

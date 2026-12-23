@@ -20,7 +20,7 @@ test("recording adapter failure isolation verified", async () => {
     assert.match(out(result), /VALUE_ADAPTER_SERIALIZE_FAILED/);
     assert.doesNotMatch(out(result), /SERIALIZER_SECRET/);
     assert.match(out(result), /Recorded 1 candidate\(s\)/);
-    assert.equal((await jsonFiles(path.join(project, ".replaylock", "observations", "pending"))).length, 1);
+    assert.equal((await jsonFiles(path.join(project, ".stillholds", "observations", "pending"))).length, 1);
   } finally { await rm(project, { recursive: true, force: true }); }
 
   const timed = await projectFor("identity", { deserializeBody: "while (true) {}" });
@@ -87,11 +87,11 @@ test("argument adapter evolution verified", async () => {
     await config(project, { version: 2 });
     const recorded = record(project);
     assert.equal(recorded.status, 0, out(recorded));
-    const pending = await jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
+    const pending = await jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
     assert.equal(pending.length, 1);
     assert.notEqual(pending[0], oldName, "argument wire version must change case identity");
     assert.equal(run(project, ["review"], "a\n").status, 0);
-    assert.equal((await jsonFiles(path.join(project, ".replaylock", "cases"))).length, 2);
+    assert.equal((await jsonFiles(path.join(project, ".stillholds", "cases"))).length, 2);
     await rm(oldPath);
     assert.equal(run(project, ["verify"]).status, 0);
   } finally { await rm(project, { recursive: true, force: true }); }
@@ -105,9 +105,9 @@ test("completion adapter evolution verified", async () => {
     await config(project, { version: 2 });
     const recorded = record(project);
     assert.equal(recorded.status, 0, out(recorded));
-    const [pendingName] = await jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
+    const [pendingName] = await jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
     assert.equal(pendingName, path.basename(oldPath), "completion-only version keeps input identity");
-    const pending = JSON.parse(await readFile(path.join(project, ".replaylock", "observations", "pending", pendingName), "utf8"));
+    const pending = JSON.parse(await readFile(path.join(project, ".stillholds", "observations", "pending", pendingName), "utf8"));
     assert.equal(pending.replacesCaseId, pending.caseId);
     const skipped = run(project, ["review"], "s\n");
     assert.match(out(skipped), /Replacement diff/);
@@ -122,10 +122,10 @@ test("completion adapter evolution verified", async () => {
 });
 
 async function projectFor(mode, options = {}) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-adapter-evolution-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-adapter-evolution-"));
   await cp(fixture, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(root, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(root, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   await writeFile(path.join(project, "src", "money.ts"), moneySource(false));
   await source(project, mode, "./money.js");
   await writeFile(path.join(project, "test", "calculation.test.ts"), mode === "identity" ? `
@@ -148,25 +148,25 @@ function moneySource(privateField) {
 async function source(project, mode, classImport) {
   await writeFile(path.join(project, "src", "calculation.ts"), mode === "identity" ? `
 import { Money } from ${JSON.stringify(classImport)};
-/** @replaylock capture */
+/** @stillholds capture */
 export function identity(_value: Money): number { return 1; }
 ` : `
 import { Money } from "./money.js";
-/**\n * @replaylock capture\n * @replaylock assume-pure reviewed domain construction\n */
+/**\n * @stillholds capture\n * @stillholds assume-pure reviewed domain construction\n */
 export function completion(cents: number): Money { return Money.fromCents(cents + 25); }
 `);
 }
 
 async function config(project, options = {}) {
   if (options.adapters === false) {
-    await writeFile(path.join(project, "replaylock.config.ts"), `import { defineReplayLock } from "replaylock"; export default defineReplayLock();\n`);
+    await writeFile(path.join(project, "stillholds.config.ts"), `import { defineStillHolds } from "stillholds"; export default defineStillHolds();\n`);
     return;
   }
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock, defineValueAdapter } from "replaylock";
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds, defineValueAdapter } from "stillholds";
 import { Money } from ${JSON.stringify(options.classImport ?? "./src/money.js")};
 ${options.configPrelude ?? ""}
-export default defineReplayLock({ valueAdapters: [defineValueAdapter({
+export default defineStillHolds({ valueAdapters: [defineValueAdapter({
   type: Money, id: "example.money", version: ${options.version ?? 1},
   serialize(value: Money) { ${options.serializeBody ?? "return { cents: value.cents };"} },
   deserialize(payload: unknown) { ${options.deserializeBody ?? "return Money.fromCents((payload as { cents: number }).cents);"} },
@@ -175,20 +175,20 @@ export default defineReplayLock({ valueAdapters: [defineValueAdapter({
 }
 
 async function addSafeTarget(project) {
-  await writeFile(path.join(project, "src", "safe.ts"), `/** @replaylock capture */\nexport function safe(value: number): number { return value + 1; }\n`);
+  await writeFile(path.join(project, "src", "safe.ts"), `/** @stillholds capture */\nexport function safe(value: number): number { return value + 1; }\n`);
   await writeFile(path.join(project, "test", "safe.test.ts"), `import { safe } from "../src/safe.js"; test("safe", () => expect(safe(1)).toBe(2));\n`);
 }
 
 async function accept(project) {
   const recorded = record(project); assert.equal(recorded.status, 0, out(recorded)); assert.match(out(recorded), /Recorded 1 candidate\(s\)/);
   const reviewed = run(project, ["review"], "a\n"); assert.equal(reviewed.status, 0, out(reviewed));
-  const [name] = await jsonFiles(path.join(project, ".replaylock", "cases")); assert.ok(name);
-  return path.join(project, ".replaylock", "cases", name);
+  const [name] = await jsonFiles(path.join(project, ".stillholds", "cases")); assert.ok(name);
+  return path.join(project, ".stillholds", "cases", name);
 }
 
 function record(project) { return run(project, ["record", "--", process.execPath, vitest, "run", "--config", "vitest.config.ts"]); }
 function run(project, args, input) {
-  const env = { ...process.env }; delete env.REPLAYLOCK_SESSION_DIR; delete env.REPLAYLOCK_SESSION_TOKEN;
+  const env = { ...process.env }; delete env.STILLHOLDS_SESSION_DIR; delete env.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cli, ...args], { cwd: project, encoding: "utf8", env, input, timeout: 30_000 });
 }
 async function jsonFiles(directory) { try { return (await readdir(directory)).filter((name) => name.endsWith(".json")).sort(); } catch (error) { if (error?.code === "ENOENT") return []; throw error; } }

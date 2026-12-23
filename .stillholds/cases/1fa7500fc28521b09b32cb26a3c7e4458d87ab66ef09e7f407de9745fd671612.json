@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "caseId": "908d5554d8d7ead9ce16f4e10ee8f6f38afbfa98e0f493df0860791620e1fe9b",
+  "caseId": "1fa7500fc28521b09b32cb26a3c7e4458d87ab66ef09e7f407de9745fd671612",
   "locator": {
     "module": "src/typescript-script-kind.ts",
     "exportName": "typescriptScriptKind"
@@ -10,7 +10,7 @@
     "items": [
       {
         "kind": "string",
-        "value": "module.ts"
+        "value": "module.mjs"
       }
     ]
   },
@@ -18,7 +18,7 @@
     "kind": "return",
     "value": {
       "kind": "number",
-      "value": 3
+      "value": 1
     }
   },
   "comparison": "exact",
@@ -100,7 +100,7 @@
       "node": "v22.19.0",
       "vite": "8.2.2",
       "vitest": "4.1.11",
-      "replaylock": "0.1.0",
+      "stillholds": "0.1.0",
       "platform": "darwin",
       "architecture": "arm64",
       "timezone": "America/Chicago",

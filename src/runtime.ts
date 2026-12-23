@@ -4,7 +4,7 @@ import type { ValueAdapterRegistry } from "./adapters.js";
 import type { CandidateBlock, CandidateSessionRecord } from "./candidates.js";
 import {
   isReplayNumber,
-  REPLAYLOCK_VERSION,
+  STILLHOLDS_VERSION,
   type CaptureMetadata,
   type Observation,
   type RuntimeProfile,
@@ -37,8 +37,8 @@ export function observeCall<T>(
     return observeAsyncCall(metadata, arguments_, invoke as () => Promise<unknown>, valueAdapters) as T;
   }
 
-  const sessionDirectory = process.env.REPLAYLOCK_SESSION_DIR;
-  const token = process.env.REPLAYLOCK_SESSION_TOKEN;
+  const sessionDirectory = process.env.STILLHOLDS_SESSION_DIR;
+  const token = process.env.STILLHOLDS_SESSION_TOKEN;
   if (!sessionDirectory || !token) return invoke();
 
   // Snapshot before invocation without substituting values into the call and
@@ -81,8 +81,8 @@ async function observeAsyncCall(
   invoke: () => Promise<unknown>,
   valueAdapters?: ValueAdapterRegistry,
 ): Promise<unknown> {
-  const sessionDirectory = process.env.REPLAYLOCK_SESSION_DIR;
-  const token = process.env.REPLAYLOCK_SESSION_TOKEN;
+  const sessionDirectory = process.env.STILLHOLDS_SESSION_DIR;
+  const token = process.env.STILLHOLDS_SESSION_TOKEN;
   if (!sessionDirectory || !token) return invoke();
 
   const adapterOptions = valueAdapters ? { valueAdapters } : {};
@@ -236,7 +236,7 @@ function runtimeProfile(): RuntimeProfile {
     node: process.version,
     vite: vitePackage.version,
     vitest: vitestPackage.version,
-    replaylock: REPLAYLOCK_VERSION,
+    stillholds: STILLHOLDS_VERSION,
     platform: process.platform,
     architecture: process.arch,
     timezone: internationalization.timeZone ?? "unknown",

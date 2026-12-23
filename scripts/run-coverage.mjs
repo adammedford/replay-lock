@@ -23,7 +23,7 @@ assert.equal(installedVitest.version, "4.1.11", "installed Vitest must match the
 const npmCli = process.env.npm_execpath;
 assert.ok(npmCli && path.isAbsolute(npmCli) && path.basename(npmCli) === "npm-cli.js", "Run coverage through npm run coverage");
 const before = await sourceDigest();
-const temporary = await mkdtemp(path.join(os.tmpdir(), "replaylock-coverage-"));
+const temporary = await mkdtemp(path.join(os.tmpdir(), "stillholds-coverage-"));
 const raw = path.join(temporary, "raw");
 const started = Date.now();
 try {
@@ -59,7 +59,7 @@ try {
     elapsedSeconds: Number(((Date.now() - started) / 1000).toFixed(2)),
   }, null, 2) + "\n");
   const lines = [
-    "## Whole-suite ReplayLock coverage", "",
+    "## Whole-suite StillHolds coverage", "",
     `Integrity verified for all ${integrity.trackedSources.length} tracked TypeScript sources.`,
     `${integrity.documentCount} V8 documents from ${integrity.processCount} processes; CLI, Vite transforms, and Vitest-worker recording were measured separately.`, "",
     "| Metric | Covered / total | Percent |", "|---|---:|---:|",

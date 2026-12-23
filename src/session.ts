@@ -268,7 +268,7 @@ function atomicWriteSync(filePath: string, contents: string): void {
 
 function assertSessionCapability(sessionDirectory: string, token: string): void {
   if (!path.isAbsolute(sessionDirectory) || !/^[a-f0-9]{64}$/.test(token)) {
-    throw new Error("Invalid ReplayLock session capability");
+    throw new Error("Invalid StillHolds session capability");
   }
 }
 

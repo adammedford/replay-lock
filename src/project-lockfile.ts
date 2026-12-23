@@ -68,7 +68,7 @@ function supportedNames(names: readonly string[]): ProjectLockfile["name"][] {
 function requireExactlyOneLockfile(names: readonly ProjectLockfile["name"][]): void {
   if (names.length === 1) return;
   const detail = names.length === 0 ? "none found" : names.join(", ");
-  throw new Error(`ReplayLock requires exactly one supported project lockfile (${detail})`);
+  throw new Error(`StillHolds requires exactly one supported project lockfile (${detail})`);
 }
 
 function requireSupportedLockfileName(name: string): ProjectLockfile["name"] {

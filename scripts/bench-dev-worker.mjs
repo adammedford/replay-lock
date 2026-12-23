@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 const request=JSON.parse(await readFile(process.argv[2],'utf8'));
 const moduleAt=file=>import(pathToFileURL(path.join(request.package,'dist',file)).href);
 const transform=await moduleAt('dev-transform.js'),{resolveDevOptions}=await moduleAt('dev-options.js');
-const root=await mkdtemp(path.join(tmpdir(),'replaylock-benchmark-'));const options=resolveDevOptions();
+const root=await mkdtemp(path.join(tmpdir(),'stillholds-benchmark-'));const options=resolveDevOptions();
 let result;
 try{
   await writeFile(path.join(root,'package.json'),'{"name":"benchmark","type":"module","private":true}');await writeFile(path.join(root,'package-lock.json'),'{"lockfileVersion":3}');await mkdir(path.join(root,'src'));
@@ -22,7 +22,7 @@ try{
     const coldLoadMs=performance.now()-started;
     const changed={...modules[0],code:modules[0].code.replace('n+','n + 1 + ')};
     const edit=performance.now();await writeFile(changed.id,changed.code);cache?.invalidate();const output=rewrite(changed);const editToReadyMs=performance.now()-edit;
-    await mkdir(path.join(root,'.replaylock'));const executable=path.join(root,'.replaylock','measure.mjs');await writeFile(executable,output.code);
+    await mkdir(path.join(root,'.stillholds'));const executable=path.join(root,'.stillholds','measure.mjs');await writeFile(executable,output.code);
     const callable=(await import(pathToFileURL(executable).href)).f0;
     const api=await moduleAt('dev-runtime.js');const iterations=10000;
     let sum=0;api.configureDevRuntime(undefined);const originalStart=performance.now();for(let n=0;n<iterations;n++)sum+=callable(n);const disabledMs=performance.now()-originalStart;
@@ -34,10 +34,10 @@ try{
     const {createDevCandidate,toDevCase}=await moduleAt('dev-artifacts.js'),{encodeDevValue}=await moduleAt('dev-values.js'),{runtimeProfile}=await moduleAt('dev-runtime.js');
     const analysis=await transform.analyzeDevProject(root,options,'node');const digest=`sha256:${'a'.repeat(64)}`;
     const cases=Array.from({length:request.size},(_,n)=>toDevCase(createDevCandidate({locator:{module:'src/main.js',kind:'export',namePath:['calculate']},environment:'node',generation:'bench',sourceGraphDigest:analysis.sourceGraphDigest,arguments:encodeDevValue([n]),trace:[{kind:'call',id:0,operation:'Math.random',arguments:encodeDevValue([])},{kind:'return',id:0,value:encodeDevValue(0.25)}],completion:{kind:'return',value:encodeDevValue(n+0.25)}},digest,runtimeProfile('node'))));
-    await mkdir(path.join(root,'.replaylock'));const memory=path.join(root,'.replaylock','memory');await mkdir(memory);
-    const input=path.join(root,'.replaylock','input.json');await writeFile(input,JSON.stringify({root,cases,options}));
-    const runner=path.join(root,'.replaylock','run.mjs');await writeFile(runner,`import {readFile} from 'node:fs/promises';import {verifyDevCases} from ${JSON.stringify(pathToFileURL(path.join(request.package,'dist/dev-verify.js')).href)};const p=JSON.parse(await readFile(${JSON.stringify(input)},'utf8'));process.exitCode=await verifyDevCases(p.root,p.cases,p.options);`);
-    const started=performance.now();const run=spawnSync(process.execPath,[runner],{cwd:root,encoding:'utf8',timeout:request.size*90000+30000,maxBuffer:8*1024*1024,env:{...process.env,NODE_OPTIONS:`--import=${pathToFileURL(path.resolve('scripts/bench-dev-replay.mjs')).href}`,REPLAYLOCK_BENCH_MEMORY_DIR:memory}});const replayMs=performance.now()-started;
+    await mkdir(path.join(root,'.stillholds'));const memory=path.join(root,'.stillholds','memory');await mkdir(memory);
+    const input=path.join(root,'.stillholds','input.json');await writeFile(input,JSON.stringify({root,cases,options}));
+    const runner=path.join(root,'.stillholds','run.mjs');await writeFile(runner,`import {readFile} from 'node:fs/promises';import {verifyDevCases} from ${JSON.stringify(pathToFileURL(path.join(request.package,'dist/dev-verify.js')).href)};const p=JSON.parse(await readFile(${JSON.stringify(input)},'utf8'));process.exitCode=await verifyDevCases(p.root,p.cases,p.options);`);
+    const started=performance.now();const run=spawnSync(process.execPath,[runner],{cwd:root,encoding:'utf8',timeout:request.size*90000+30000,maxBuffer:8*1024*1024,env:{...process.env,NODE_OPTIONS:`--import=${pathToFileURL(path.resolve('scripts/bench-dev-replay.mjs')).href}`,STILLHOLDS_BENCH_MEMORY_DIR:memory}});const replayMs=performance.now()-started;
     if(run.status!==0)throw Error(`replay benchmark failed: ${run.stderr}${run.stdout}`);
     const processes=await Promise.all((await readdir(memory)).map(async file=>JSON.parse(await readFile(path.join(memory,file),'utf8'))));
     if(processes.length<request.size+1)throw Error('missing replay descendant memory evidence');

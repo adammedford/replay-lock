@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const casesDirectory = path.join(root, ".replaylock", "cases");
+const casesDirectory = path.join(root, ".stillholds", "cases");
 const sourcePath = path.join(root, "src", "typescript-script-kind.ts");
 const cliPath = path.join(root, "dist", "cli.js");
 
@@ -41,7 +41,7 @@ const artifacts = await Promise.all(
     assert.equal(artifact.provenance.runtimeProfile.node, "v22.19.0");
     assert.equal(artifact.provenance.runtimeProfile.vite, "8.2.2");
     assert.equal(artifact.provenance.runtimeProfile.vitest, "4.1.11");
-    assert.equal(artifact.provenance.runtimeProfile.replaylock, "0.1.0");
+    assert.equal(artifact.provenance.runtimeProfile.stillholds, "0.1.0");
     assert.equal(artifact.provenance.captureStatus, "complete");
     return artifact;
   }),
@@ -136,7 +136,7 @@ try {
   const blocked = runCli(2);
   assert.match(blocked, /REPLAY_SAFETY_REGRESSION STALE_ASSERTION/);
   assert.doesNotMatch(blocked, /OUTPUT_MISMATCH|Verified 6 case/);
-  assert.deepEqual(await entriesOrEmpty(path.join(root, ".replaylock", "verify")), []);
+  assert.deepEqual(await entriesOrEmpty(path.join(root, ".stillholds", "verify")), []);
 } finally {
   await writeFile(sourcePath, originalSource);
 }

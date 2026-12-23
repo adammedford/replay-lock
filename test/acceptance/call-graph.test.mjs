@@ -144,7 +144,7 @@ test("ambiguous dispatch, unresolved modules, dynamic imports, and packages rema
 
 test("effects from an excluded reachable callee propagate to opted-in callers", () => {
   const result = analyze({
-    "entry.ts": `/** @replaylock exclude reviewed boundary */
+    "entry.ts": `/** @stillholds exclude reviewed boundary */
 function excluded() { return Math.random(); }
 export function root() { return excluded(); }`,
   });

@@ -34,7 +34,7 @@ test("adapter entry validation verified", async () => {
       assert.doesNotMatch(output(result), /ENTRY_SECRET_MUST_NOT_LEAK/);
       const proof = JSON.parse(await readFile(path.join(project, "proof.json"), "utf8"));
       assert.deepEqual(proof, { sameIdentity: true, serializations: 1, deserializations: 0 });
-      assert.equal((await entriesOrEmpty(path.join(project, ".replaylock", "observations", "pending"))).length, 0);
+      assert.equal((await entriesOrEmpty(path.join(project, ".stillholds", "observations", "pending"))).length, 0);
     } finally {
       await rm(project, { recursive: true, force: true });
     }
@@ -66,7 +66,7 @@ test("isolated adapter validation verified", async () => {
     assert.equal(result.status, 0, output(result));
     assert.match(output(result), /VALUE_ADAPTER_ROUNDTRIP_MISMATCH/);
     assert.match(output(result), /VALUE_ADAPTER_BLOCK/);
-    assert.equal((await entriesOrEmpty(path.join(project, ".replaylock", "observations", "pending"))).length, 0);
+    assert.equal((await entriesOrEmpty(path.join(project, ".stillholds", "observations", "pending"))).length, 0);
   } finally {
     await rm(project, { recursive: true, force: true });
   }
@@ -107,7 +107,7 @@ test("adapter replay preflight verified", async () => {
   try {
     acceptOne(project);
     await writeConfiguration(project, {
-      deserializeBody: `if (process.env.REPLAYLOCK_CLI_PID) { process.stdout.write("REPLAY_DECODE_OUTPUT_SECRET"); process.stderr.write("REPLAY_DECODE_ERROR_SECRET"); throw new Error("REPLAY_DECODE_THROW_SECRET"); } return Money.fromCents((payload as { cents: number }).cents);`,
+      deserializeBody: `if (process.env.STILLHOLDS_CLI_PID) { process.stdout.write("REPLAY_DECODE_OUTPUT_SECRET"); process.stderr.write("REPLAY_DECODE_ERROR_SECRET"); throw new Error("REPLAY_DECODE_THROW_SECRET"); } return Money.fromCents((payload as { cents: number }).cents);`,
     });
     const result = runCli(project, ["verify"]);
     assert.equal(result.status, 2, output(result));
@@ -139,10 +139,10 @@ test("adapted completion comparison verified", async () => {
 });
 
 async function makeProject(options = {}) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-adapter-validation-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-adapter-validation-"));
   await cp(fixtureRoot, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(repositoryRoot, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   await writeFile(path.join(project, "src", "money.ts"), `
 let serializations = 0;
 let deserializations = 0;
@@ -157,8 +157,8 @@ export function counts(): { serializations: number; deserializations: number } {
   await writeFile(path.join(project, "src", "calculation.ts"), `
 import { Money } from "./money.js";
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed domain-value access
+ * @stillholds capture
+ * @stillholds assume-pure reviewed domain-value access
  */
 export function calculate(value: Money): Money { ${options.targetBody ?? "return Money.fromCents(value.cents + 25);"} }
 `);
@@ -178,8 +178,8 @@ test("natural adapted call", () => {
 }
 
 async function writeConfiguration(project, options = {}) {
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock, defineValueAdapter } from "replaylock";
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds, defineValueAdapter } from "stillholds";
 import { Money, noteSerialization, noteDeserialization } from "./src/money.js";
 ${options.configPrelude ?? ""}
 const money = defineValueAdapter({
@@ -195,7 +195,7 @@ const money = defineValueAdapter({
     ${options.deserializeBody ?? "return Money.fromCents((payload as { cents: number }).cents);"}
   },
 });
-export default defineReplayLock({ valueAdapters: [money] });
+export default defineStillHolds({ valueAdapters: [money] });
 `);
 }
 
@@ -205,9 +205,9 @@ async function acceptOne(project) {
   assert.match(output(recorded), /Recorded 1 candidate\(s\)/);
   const reviewed = runCli(project, ["review"], "a\n");
   assert.equal(reviewed.status, 0, output(reviewed));
-  const [filename] = (await entriesOrEmpty(path.join(project, ".replaylock", "cases"))).filter((name) => name.endsWith(".json"));
+  const [filename] = (await entriesOrEmpty(path.join(project, ".stillholds", "cases"))).filter((name) => name.endsWith(".json"));
   assert.ok(filename);
-  return path.join(project, ".replaylock", "cases", filename);
+  return path.join(project, ".stillholds", "cases", filename);
 }
 
 function runRecord(project, timeout = 30_000) {
@@ -216,8 +216,8 @@ function runRecord(project, timeout = 30_000) {
 
 function runCli(project, arguments_, input, timeout = 30_000) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cliPath, ...arguments_], {
     cwd: project, encoding: "utf8", env: environment, input, timeout,
   });

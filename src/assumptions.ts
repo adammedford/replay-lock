@@ -140,7 +140,7 @@ export function createAssumptionFingerprint(input: AssumptionFingerprintInput): 
   const intrinsicCatalogVersion = input.intrinsicCatalogVersion ?? INTRINSIC_CATALOG_VERSION;
   const lockfile = selectProjectLockfile(input);
   const fields: Uint8Array[] = [
-    utf8("replaylock-assumption-fingerprint\0"),
+    utf8("stillholds-assumption-fingerprint\0"),
     field("analyzer-version", utf8(analyzerVersion)),
     field("intrinsic-catalog-version", utf8(intrinsicCatalogVersion)),
     field("module-count", utf8(String(selectedModules.length))),

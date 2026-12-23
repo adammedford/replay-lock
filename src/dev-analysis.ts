@@ -91,7 +91,7 @@ class DevProblems extends Set<string> {
 }
 
 const builtins = new Set(builtinModules.map((name) => name.replace(/^node:/, "")));
-const ignoredDirectories = new Set(["node_modules", ".git", ".replaylock", ".unlazy", "dist", "coverage", ".vite", ".next"]);
+const ignoredDirectories = new Set(["node_modules", ".git", ".stillholds", ".unlazy", "dist", "coverage", ".vite", ".next"]);
 const coveredFindingCodes = new Set(["CLOCK_ACCESS", "RANDOMNESS", "IO", "ENVIRONMENT_DEPENDENCE"]);
 
 /** Static discovery only: importing or invoking project code is never necessary. */
@@ -319,7 +319,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
           if (unsupportedOwner || !supportedShape(node, stableVariable, inertDefault) || !binding) problems.add("UNSUPPORTED_CALLABLE");
           if (nextExcluded) problems.add(policy.invalid ? "INVALID_POLICY" : "SOURCE_EXCLUDED");
           const candidate: DevFunction = {
-            locator, replayExport: `__replaylock_dev_${createHash("sha256").update(JSON.stringify(locator)).digest("hex").slice(0, 24)}`,
+            locator, replayExport: `__stillholds_dev_${createHash("sha256").update(JSON.stringify(locator)).digest("hex").slice(0, 24)}`,
             node, module, name, asynchronous: hasModifier(node, ts.SyntaxKind.AsyncKeyword),
             instrument: module.selected && (options.capture.mode === "automatic" || policy.capture),
             problems, effects: new Map(), calls: new Map(), references: new Map(), callbacks: new Set(), implicitBuiltins: false,
@@ -1265,7 +1265,7 @@ function sourcePolicy(node: ts.Node): { capture: boolean; excluded: boolean; inv
   const tags = new Set<ts.JSDocTag>();
   let owner: ts.Node | undefined = node;
   while (owner && !ts.isSourceFile(owner) && !ts.isBlock(owner)) {
-    for (const tag of ts.getJSDocTags(owner)) if (tag.tagName.text === "replaylock") tags.add(tag);
+    for (const tag of ts.getJSDocTags(owner)) if (tag.tagName.text === "stillholds") tags.add(tag);
     if (owner !== node && ts.isFunctionLike(owner)) break;
     owner = owner.parent;
   }

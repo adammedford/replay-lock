@@ -20,7 +20,7 @@ if (unknown.length || !Number.isSafeInteger(top) || top < 1 || (value('--markdow
   process.exit(2);
 }
 const root = path.resolve(value('--root') ?? process.cwd());
-// --defaults skips the project's Vite and ReplayLock configuration, for
+// --defaults skips the project's Vite and StillHolds configuration, for
 // projects whose configuration cannot load outside their own toolchain.
 const { options } = args.includes('--defaults') ? { options: resolveDevOptions() } : await loadDevConfiguration(root);
 const locator = item => `${item.module}#${item.namePath.join('.')}`;
@@ -58,7 +58,7 @@ else {
 if (value('--markdown')) {
   const commit = directory => { try { return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return undefined; } };
   writeFileSync(path.resolve(value('--markdown')), formatBlockersMarkdown({
-    project: (() => { try { return JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).name ?? path.basename(root); } catch { return path.basename(root); } })(), commit: commit(root), replaylockCommit: commit(path.dirname(new URL(import.meta.url).pathname)),
+    project: (() => { try { return JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).name ?? path.basename(root); } catch { return path.basename(root); } })(), commit: commit(root), stillholdsCommit: commit(path.dirname(new URL(import.meta.url).pathname)),
     catalogVersion: DEV_CATALOG_VERSION, generatedAt: new Date().toISOString().slice(0, 10),
     environments: environments.map(({ environment, blockers }) => ({ environment, report: blockers })),
   }, { top: Math.max(top, 20) }));

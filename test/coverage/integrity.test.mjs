@@ -58,7 +58,7 @@ test("coverage integrity rejects dist paths and foreign installed or fixture cop
   const fixture = await reportFixture();
   try {
     const original = JSON.parse(await readFile(fixture.reportFile, "utf8"));
-    for (const leaked of ["dist/runtime.js", "node_modules/replaylock/src/runtime.ts", "test/fixture/src/runtime.ts"]) {
+    for (const leaked of ["dist/runtime.js", "node_modules/stillholds/src/runtime.ts", "test/fixture/src/runtime.ts"]) {
       const file = path.join(fixture.project, leaked);
       const report = { ...original, [file]: { ...Object.values(original)[0], path: file } };
       await writeFile(fixture.reportFile, JSON.stringify(report));
@@ -127,7 +127,7 @@ test("coverage integrity rejects dropped source-map hits even when raw child evi
 });
 
 async function reportFixture() {
-  const project = await realpath(await mkdtemp(path.join(os.tmpdir(), "replaylock-coverage-integrity-")));
+  const project = await realpath(await mkdtemp(path.join(os.tmpdir(), "stillholds-coverage-integrity-")));
   const reports = path.join(project, "coverage");
   const raw = path.join(project, "raw");
   await mkdir(path.join(project, "src"));

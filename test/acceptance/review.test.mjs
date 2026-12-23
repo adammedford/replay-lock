@@ -27,7 +27,7 @@ const runtimeProfile = {
   node: "v22.12.0",
   vite: "8.2.2",
   vitest: "4.1.11",
-  replaylock: "0.1.0",
+  stillholds: "0.1.0",
   platform: process.platform,
   architecture: process.arch,
   timezone: "UTC",
@@ -93,8 +93,8 @@ test("accept reject and skip are independent one-candidate decisions with determ
     assert.match(output(result), /Rejected/);
     assert.match(output(result), /Skipped/);
     assert.match(output(result), /Accepted/);
-    const pending = await jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
-    const cases = await jsonFiles(path.join(project, ".replaylock", "cases"));
+    const pending = await jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
+    const cases = await jsonFiles(path.join(project, ".stillholds", "cases"));
     assert.deepEqual(pending, [`${candidates[1].caseId}.json`]);
     assert.deepEqual(cases, [`${candidates[2].caseId}.json`]);
     assert.equal(candidates[0].caseId === candidates[1].caseId, false,
@@ -107,8 +107,8 @@ test("accept reject and skip are independent one-candidate decisions with determ
       const noDecision = runReview(undecidedProject, "yes-to-all\n");
       assert.equal(noDecision.status, 2, output(noDecision));
       assert.match(output(noDecision), /No review decision recorded/);
-      assert.equal((await jsonFiles(path.join(undecidedProject, ".replaylock", "observations", "pending"))).length, 1);
-      assert.equal((await jsonFiles(path.join(undecidedProject, ".replaylock", "cases"))).length, 0);
+      assert.equal((await jsonFiles(path.join(undecidedProject, ".stillholds", "observations", "pending"))).length, 1);
+      assert.equal((await jsonFiles(path.join(undecidedProject, ".stillholds", "cases"))).length, 0);
     } finally {
       await rm(undecidedProject, { recursive: true, force: true });
     }
@@ -127,14 +127,14 @@ test("reject removes only its pending candidate while skip retains and later cal
     await writePending(project, ordered);
     const decisions = ordered.map((candidate) => candidate === rejected ? "reject" : "skip").join("\n") + "\n";
     assert.equal(runReview(project, decisions).status, 0);
-    assert.deepEqual(await jsonFiles(path.join(project, ".replaylock", "observations", "pending")), [
+    assert.deepEqual(await jsonFiles(path.join(project, ".stillholds", "observations", "pending")), [
       `${skipped.caseId}.json`,
     ]);
     await writePending(project, [makeCandidate("rejected", [1], 2)]);
     const recurring = runReview(project, "skip\nskip\n");
     assert.equal(recurring.status, 0, output(recurring));
     assert.match(output(recurring), /#rejected/);
-    assert.equal((await jsonFiles(path.join(project, ".replaylock", "observations", "pending"))).length, 2);
+    assert.equal((await jsonFiles(path.join(project, ".stillholds", "observations", "pending"))).length, 2);
     console.log("review pending behavior verified");
   } finally {
     await rm(project, { recursive: true, force: true });
@@ -150,8 +150,8 @@ test("acceptance writes deterministic versioned human-readable cases with comple
     assert.equal(runReview(first, "accept\n").status, 0);
     assert.equal(runReview(second, "a\n").status, 0);
     const filename = `${candidate.caseId}.json`;
-    const left = await readFile(path.join(first, ".replaylock", "cases", filename), "utf8");
-    const right = await readFile(path.join(second, ".replaylock", "cases", filename), "utf8");
+    const left = await readFile(path.join(first, ".stillholds", "cases", filename), "utf8");
+    const right = await readFile(path.join(second, ".stillholds", "cases", filename), "utf8");
     assert.equal(left, right);
     assert.match(left, /^\{\n  "schemaVersion": 1,/);
     const artifact = parseCase(left);
@@ -181,7 +181,7 @@ test("accepted artifacts exclude nondurable local metadata and occurrence counts
     };
     await writePending(project, [hostile]);
     assert.equal(runReview(project, "accept\n").status, 0);
-    const text = await readFile(path.join(project, ".replaylock", "cases", `${candidate.caseId}.json`), "utf8");
+    const text = await readFile(path.join(project, ".stillholds", "cases", `${candidate.caseId}.json`), "utf8");
     for (const forbidden of ["occurrences", "timestamp", "sessionId", "workerId", "secret-command", "must-not-commit"]) {
       assert.equal(text.includes(forbidden), false, `${forbidden} must not become durable`);
     }
@@ -209,7 +209,7 @@ test("replacement shows old versus new before explicit atomic acceptance", async
     );
     assert.equal(reconciled[0]?.occurrences, 3,
       "refreshed assumption review retains its session-local occurrence count");
-    const casePath = path.join(project, ".replaylock", "cases", `${oldCase.caseId}.json`);
+    const casePath = path.join(project, ".stillholds", "cases", `${oldCase.caseId}.json`);
     await mkdir(path.dirname(casePath), { recursive: true });
     await writeFile(casePath, artifactJson(oldCase));
     await writeFile(path.join(project, "package-lock.json"), "{}\n");
@@ -225,8 +225,8 @@ test("replacement shows old versus new before explicit atomic acceptance", async
     assert.equal(recorded.status, 0, output(recorded));
     assert.match(output(recorded), /Recorded 1 candidate\(s\)/,
       "same completion with refreshed assumption must survive candidate formation");
-    const [pendingName] = await jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
-    const pending = JSON.parse(await readFile(path.join(project, ".replaylock", "observations", "pending", pendingName), "utf8"));
+    const [pendingName] = await jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
+    const pending = JSON.parse(await readFile(path.join(project, ".stillholds", "observations", "pending", pendingName), "utf8"));
     assert.equal(pending.replacesCaseId, oldCase.caseId);
     const before = await readFile(casePath, "utf8");
     const diff = describeReplacement(oldCase, refreshed);
@@ -289,11 +289,11 @@ function assumedCandidate(exportName, arguments_, result, captureStatus) {
 }
 
 async function makeProject() {
-  return mkdtemp(path.join(os.tmpdir(), "replaylock-review-"));
+  return mkdtemp(path.join(os.tmpdir(), "stillholds-review-"));
 }
 
 async function writePending(project, candidates) {
-  const directory = path.join(project, ".replaylock", "observations", "pending");
+  const directory = path.join(project, ".stillholds", "observations", "pending");
   await mkdir(directory, { recursive: true });
   for (const candidate of candidates) {
     await writeFile(path.join(directory, `${candidate.caseId}.json`), artifactJson(candidate));
@@ -305,15 +305,15 @@ async function recordObservation(project, observation, leavePartialWriter = fals
   await mkdir(sourceDirectory, { recursive: true });
   await writeFile(
     path.join(sourceDirectory, "example.ts"),
-    `/** @replaylock capture */\nexport function ${observation.locator.exportName}(value: number): number { return value; }\n`,
+    `/** @stillholds capture */\nexport function ${observation.locator.exportName}(value: number): number { return value; }\n`,
   );
   const child = path.join(project, "record-review-observation.mjs");
   const sessionUrl = pathToFileURL(path.join(root, "dist", "session.js")).href;
   await writeFile(child, `
 import { mkdir, writeFile } from "node:fs/promises";
 import { registerSessionWorker } from ${JSON.stringify(sessionUrl)};
-const directory = process.env.REPLAYLOCK_SESSION_DIR;
-const token = process.env.REPLAYLOCK_SESSION_TOKEN;
+const directory = process.env.STILLHOLDS_SESSION_DIR;
+const token = process.env.STILLHOLDS_SESSION_TOKEN;
 await mkdir(directory, { recursive: true });
 await writeFile(directory + "/handshake.json", JSON.stringify({ token }) + "\\n");
 const worker = registerSessionWorker(directory, token, "review-worker");

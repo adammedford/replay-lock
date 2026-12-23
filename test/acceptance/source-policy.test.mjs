@@ -14,22 +14,22 @@ const vitestPath = path.join(repositoryRoot, "node_modules", "vitest", "vitest.m
 test("source policy captures supported direct exports and excludes all other callables", async () => {
   const project = await makeProject({
     source: `/**
- * @replaylock capture
- * @replaylock assume-pure reviewed numeric {@link dependency}
+ * @stillholds capture
+ * @stillholds assume-pure reviewed numeric {@link dependency}
  */
 export function declared(value: number): number {
   return value + 1;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const expressed = function (value: number): number {
   return value * 2;
 };
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const arrowed = (value: number): number => value - 3;
 
-/** @replaylock exclude intentionally outside {@link characterizationScope} */
+/** @stillholds exclude intentionally outside {@link characterizationScope} */
 export function excluded(value: number): number {
   return value / 2;
 }
@@ -69,42 +69,42 @@ test("existing coverage invokes every callable naturally", () => {
 
 test("invalid source policies fail closed without discarding an eligible capture", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function eligible(value: number): number {
   return value + 1;
 }
 
 /**
- * @replaylock capture
- * @replaylock assume-pure
+ * @stillholds capture
+ * @stillholds assume-pure
  */
 export function missingAssumptionReason(value: number): number {
   return value + 2;
 }
 
-/** @replaylock exclude */
+/** @stillholds exclude */
 export function missingExclusionReason(value: number): number {
   return value + 3;
 }
 
-/** @replaylock surprise */
+/** @stillholds surprise */
 export function unknownDirective(value: number): number {
   return value + 4;
 }
 
 /**
- * @replaylock capture
- * @replaylock exclude intentionally not persisted
+ * @stillholds capture
+ * @stillholds exclude intentionally not persisted
  */
 export function contradictory(value: number): number {
   return value + 5;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const misplaced = 6;
 
 if (false) {
-  /** @replaylock capture */
+  /** @stillholds capture */
   const nestedMisplaced = 42;
 }
 `,
@@ -161,58 +161,58 @@ type NumberFunction = (value: number) => number;
 
 const selectLocal = true;
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function eligible(value: number): number {
   return value + 1;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const indirect = local;
 
 function containsUnsupportedFactory(): number {
-  /** @replaylock capture */
+  /** @stillholds capture */
   const factoryResult = makeFunction();
   return factoryResult(1);
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const conditional = selectLocal ? local : local;
 
-/** @replaylock capture */
+/** @stillholds capture */
 export const asserted = <NumberFunction>local;
 
-/** @replaylock capture */
+/** @stillholds capture */
 export default function defaulted(value: number): number {
   return value + 2;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function* generated(value: number): Generator<number> {
   yield value + 4;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export let mutable = (value: number): number => value + 5;
 
 export class Container {
-  /** @replaylock capture */
+  /** @stillholds capture */
   method(value: number): number {
     return value + 6;
   }
 
-  /** @replaylock capture */
+  /** @stillholds capture */
   field = (value: number): number => value + 7;
 }
 
 export const holder = {
-  /** @replaylock capture */
+  /** @stillholds capture */
   property: function (value: number): number {
     return value + 8;
   },
 };
 
 export function outer(value: number): number {
-  /** @replaylock capture */
+  /** @stillholds capture */
   function nested(inner: number): number {
     return inner + 7;
   }
@@ -223,11 +223,11 @@ function reexported(value: number): number {
   return value + 8;
 }
 
-/** @replaylock capture */
+/** @stillholds capture */
 export { reexported };
 
 function containsUnsupportedCommonJs(): void {
-  /** @replaylock capture */
+  /** @stillholds capture */
   module.exports.common = function (value: number): number {
     return value + 9;
   };
@@ -282,11 +282,11 @@ test("unsupported shapes retain their ordinary behavior", () => {
 });
 
 test("callable locators reject project-root escape without losing local candidates", async () => {
-  const externalDirectory = await mkdtemp(path.join(os.tmpdir(), "replaylock-external-"));
+  const externalDirectory = await mkdtemp(path.join(os.tmpdir(), "stillholds-external-"));
   const externalPath = path.join(externalDirectory, "external.ts");
   await writeFile(
     externalPath,
-    `/** @replaylock capture */
+    `/** @stillholds capture */
 export function outside(value: number): number {
   return value + 20;
 }
@@ -300,7 +300,7 @@ export function outside(value: number): number {
     path.join(project, "src", "calculation.ts"),
     `import { outside } from ${JSON.stringify(externalSpecifier)};
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function blockedByUnknownImport(value: number): number {
   return value + 1;
 }
@@ -312,7 +312,7 @@ export function exerciseOutside(value: number): number {
   );
   await writeFile(
     path.join(project, "src", "eligible.ts"),
-    `/** @replaylock capture */
+    `/** @stillholds capture */
 export function eligible(value: number): number { return value + 1; }
 `,
   );
@@ -348,7 +348,7 @@ test("local and outside callables both execute naturally", () => {
 
 test("case artifacts reject traversal in callable module locators", async () => {
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function calculate(value: number): number {
   return value + 1;
 }
@@ -367,7 +367,7 @@ test("the calculation is exercised naturally", () => {
     const [candidate] = await pendingCandidates(project);
     assert.ok(candidate);
     candidate.locator.module = "src/../src/calculation.ts";
-    const caseDirectory = path.join(project, ".replaylock", "cases");
+    const caseDirectory = path.join(project, ".stillholds", "cases");
     await mkdir(caseDirectory, { recursive: true });
     await writeFile(path.join(caseDirectory, "traversal.json"), `${JSON.stringify(candidate)}\n`);
 
@@ -380,7 +380,7 @@ test("the calculation is exercised naturally", () => {
 });
 
 test("verification rejects a persisted locator that physically escapes through a symlink", async () => {
-  const externalDirectory = await mkdtemp(path.join(os.tmpdir(), "replaylock-case-external-"));
+  const externalDirectory = await mkdtemp(path.join(os.tmpdir(), "stillholds-case-external-"));
   const externalPath = path.join(externalDirectory, "calculation.ts");
   await writeFile(
     externalPath,
@@ -390,7 +390,7 @@ test("verification rejects a persisted locator that physically escapes through a
 `,
   );
   const project = await makeProject({
-    source: `/** @replaylock capture */
+    source: `/** @stillholds capture */
 export function calculate(value: number): number {
   return value + 1;
 }
@@ -408,7 +408,7 @@ test("the calculation is exercised naturally", () => {
     assert.equal(recorded.status, 0, output(recorded));
     const [candidate] = await pendingCandidates(project);
     assert.ok(candidate);
-    const caseDirectory = path.join(project, ".replaylock", "cases");
+    const caseDirectory = path.join(project, ".stillholds", "cases");
     await mkdir(caseDirectory, { recursive: true });
     await writeFile(path.join(caseDirectory, "escaped.json"), `${JSON.stringify(candidate)}\n`);
 
@@ -433,7 +433,7 @@ test("callable locators reject case-fold collisions", async (context) => {
   const lowerPath = path.join(project, "src", "casetarget.ts");
   await writeFile(
     upperPath,
-    `/** @replaylock capture */
+    `/** @stillholds capture */
 export function upper(value: number): number {
   return value + 2;
 }
@@ -442,7 +442,7 @@ export function upper(value: number): number {
   try {
     await writeFile(
       lowerPath,
-      `/** @replaylock capture */
+      `/** @stillholds capture */
 export function lower(value: number): number {
   return value + 3;
 }
@@ -463,7 +463,7 @@ export function lower(value: number): number {
     `import { upper } from "./CaseTarget.js";
 import { lower } from "./casetarget.js";
 
-/** @replaylock capture */
+/** @stillholds capture */
 export function eligible(value: number): number {
   return value + 1;
 }
@@ -516,7 +516,7 @@ test("the upper-case module is exercised naturally", () => {
   const lowerPath = path.join(project, "src", "casetarget.ts");
   await writeFile(
     upperPath,
-    `/** @replaylock capture */
+    `/** @stillholds capture */
 export function upper(value: number): number {
   return value + 2;
 }
@@ -528,7 +528,7 @@ export function upper(value: number): number {
     assert.equal(recorded.status, 0, output(recorded));
     const [candidate] = await pendingCandidates(project);
     assert.ok(candidate);
-    const caseDirectory = path.join(project, ".replaylock", "cases");
+    const caseDirectory = path.join(project, ".stillholds", "cases");
     await mkdir(caseDirectory, { recursive: true });
     await writeFile(path.join(caseDirectory, "case-fold.json"), `${JSON.stringify(candidate)}\n`);
 
@@ -558,13 +558,13 @@ export function upper(value: number): number {
 });
 
 async function makeProject({ source, test: testSource }) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-policy-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-policy-"));
   await cp(fixtureRoot, project, { recursive: true });
   await writeFile(path.join(project, "src", "calculation.ts"), source);
   await writeFile(path.join(project, "test", "calculation.test.ts"), testSource);
   const nodeModules = path.join(project, "node_modules");
   await mkdir(nodeModules);
-  await symlink(repositoryRoot, path.join(nodeModules, "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(nodeModules, "stillholds"), process.platform === "win32" ? "junction" : "dir");
   return project;
 }
 
@@ -595,7 +595,7 @@ function runCli(project, arguments_, input) {
 }
 
 async function pendingCandidates(project) {
-  const directory = path.join(project, ".replaylock", "observations", "pending");
+  const directory = path.join(project, ".stillholds", "observations", "pending");
   const filenames = (await readdir(directory)).filter((name) => name.endsWith(".json")).sort();
   const candidates = await Promise.all(
     filenames.map(async (filename) => JSON.parse(await readFile(path.join(directory, filename), "utf8"))),

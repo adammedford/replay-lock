@@ -10,21 +10,21 @@ const read = (file) => readFile(path.join(root, file), "utf8");
 test("V1 workflow documentation verified", async () => {
   const [readme, ignore] = await Promise.all([read("README.md"), read(".gitignore")]);
   for (const text of [
-    "replaylock record -- vitest run", "replaylock review", "replaylock verify",
-    "@replaylock capture", "@replaylock assume-pure <nonempty reason>",
-    "@replaylock exclude <nonempty reason>", 'from "replaylock/vite"',
-    "plugins: [replaylock()]", "replaylock.config.ts", "defineReplayLock",
-    ".replaylock/observations/pending/", ".replaylock/cases/*.json",
-    ".replaylock/verify/", ".replaylock/validate/", "## Exit codes",
+    "stillholds record -- vitest run", "stillholds review", "stillholds verify",
+    "@stillholds capture", "@stillholds assume-pure <nonempty reason>",
+    "@stillholds exclude <nonempty reason>", 'from "stillholds/vite"',
+    "plugins: [stillholds()]", "stillholds.config.ts", "defineStillHolds",
+    ".stillholds/observations/pending/", ".stillholds/cases/*.json",
+    ".stillholds/verify/", ".stillholds/validate/", "## Exit codes",
     "## Stable diagnostics", "PLUGIN_NOT_ACTIVE", "OUTPUT_MISMATCH",
     "REPLAY_SAFETY_REGRESSION", "STORE_WRITE_FAILED", "VALUE_ADAPTER_PAYLOAD_UNSUPPORTED",
     "VALUE_ADAPTER_MISSING", "VALUE_ADAPTER_VERSION_MISMATCH",
     "VALUE_ADAPTER_DESERIALIZE_TYPE_MISMATCH", "INSTRUMENTATION_UNSUPPORTED",
   ]) assert.match(readme, new RegExp(escape(text)), `README must document ${text}`);
-  for (const directory of [".replaylock/observations/", ".replaylock/verify/", ".replaylock/validate/"]) {
+  for (const directory of [".stillholds/observations/", ".stillholds/verify/", ".stillholds/validate/"]) {
     assert.match(ignore, new RegExp(`^${escape(directory)}$`, "m"));
   }
-  assert.doesNotMatch(ignore, /^\.replaylock\/$/m, "accepted cases must remain committable");
+  assert.doesNotMatch(ignore, /^\.stillholds\/$/m, "accepted cases must remain committable");
   assert.match(readme, /`0`:[\s\S]*`1`:[\s\S]*`2`:/);
   assert.match(readme, /nonzero wrapped-command status remains the process status/);
 });

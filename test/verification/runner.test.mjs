@@ -151,8 +151,8 @@ runIssueVerification({ issueNumber: 0, scenario: "control", scenarios: { control
     await writeFile(path.join(project, "test", "issue-control.test.mjs"), `
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REPLAYLOCK_VERSION } from "../dist/index.js";
-test("the issue check can consume its fresh build", () => assert.equal(REPLAYLOCK_VERSION, "0.1.0"));
+import { STILLHOLDS_VERSION } from "../dist/index.js";
+test("the issue check can consume its fresh build", () => assert.equal(STILLHOLDS_VERSION, "0.1.0"));
 `);
     const env = { ...process.env };
     for (const key of Object.keys(env)) {
@@ -170,7 +170,7 @@ test("the issue check can consume its fresh build", () => assert.equal(REPLAYLOC
     // The outer runner has already built the package; nested issue checks must
     // reuse that immutable build instead of racing another acceptance file.
     await writeFile(path.join(project, "tsconfig.json"), "{ malformed after the successful build\n");
-    env.REPLAYLOCK_VERIFICATION_BUILD_READY = "1";
+    env.STILLHOLDS_VERIFICATION_BUILD_READY = "1";
     const nested = spawnSync(process.execPath, [path.join(project, "scripts", "issue-control.mjs")], {
       cwd: project, encoding: "utf8", env, timeout: 30_000,
     });
@@ -183,7 +183,7 @@ test("the issue check can consume its fresh build", () => assert.equal(REPLAYLOC
 });
 
 async function createRunnerFixture({ complete = false, suite = complete } = {}) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-verification-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-verification-"));
   try {
     await mkdir(path.join(project, "scripts"));
     for (const script of await readdir(path.join(root, "scripts"))) {
@@ -212,10 +212,10 @@ import { setTimeout } from "node:timers/promises";
 import test from "node:test";
 
 test(${JSON.stringify(`fixture case: ${name}`)}, async () => {
-  if (process.env.REPLAYLOCK_VERIFICATION_BUILD_READY !== "1") throw new Error("outer runner did not mark its completed build");
-  appendFileSync(process.env.REPLAYLOCK_RUNNER_EVENTS, JSON.stringify({ kind: "start", file: ${JSON.stringify(name)} }) + "\\n");
+  if (process.env.STILLHOLDS_VERIFICATION_BUILD_READY !== "1") throw new Error("outer runner did not mark its completed build");
+  appendFileSync(process.env.STILLHOLDS_RUNNER_EVENTS, JSON.stringify({ kind: "start", file: ${JSON.stringify(name)} }) + "\\n");
   await setTimeout(75);
-  appendFileSync(process.env.REPLAYLOCK_RUNNER_EVENTS, JSON.stringify({ kind: "finish", file: ${JSON.stringify(name)} }) + "\\n");
+  appendFileSync(process.env.STILLHOLDS_RUNNER_EVENTS, JSON.stringify({ kind: "finish", file: ${JSON.stringify(name)} }) + "\\n");
 });
 `);
       }
@@ -259,7 +259,7 @@ async function readExecution(project) {
 }
 
 function runFixture(project, options = [], entrypoint = "run-verification.mjs") {
-  const env = { ...process.env, REPLAYLOCK_RUNNER_EVENTS: path.join(project, "runner-events.jsonl") };
+  const env = { ...process.env, STILLHOLDS_RUNNER_EVENTS: path.join(project, "runner-events.jsonl") };
   // The CLI launches a new test runner, not a descendant test inside this runner's isolation context.
   delete env.NODE_TEST_CONTEXT;
   // The fixture's descendants run copied scripts and an installed tarball, which

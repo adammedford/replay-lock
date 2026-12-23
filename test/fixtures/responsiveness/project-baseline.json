@@ -115,7 +115,7 @@
                 "message": "src/main.js#main: UNKNOWN_REFERENCE"
               }
             ],
-            "sourceGraphDigest": "94f37ecd1da816aab9a2399c9ba11f81262708bfd2678ea9148b5893134cb08d"
+            "sourceGraphDigest": "b7db663e4a69892ae5cb4003e1e1cce50eef89602655ede822c76c23fb6603c7"
           },
           "transform": {
             "targets": [],
@@ -223,7 +223,7 @@
                 "message": "src/main.js#main: UNKNOWN_REFERENCE"
               }
             ],
-            "sourceGraphDigest": "94f37ecd1da816aab9a2399c9ba11f81262708bfd2678ea9148b5893134cb08d",
+            "sourceGraphDigest": "b7db663e4a69892ae5cb4003e1e1cce50eef89602655ede822c76c23fb6603c7",
             "code": "import {helper} from 'tiny'; export function main(n){return helper(n)+Math.random();}",
             "map": null
           },
@@ -333,7 +333,7 @@
                 "message": "src/main.js#main: UNKNOWN_REFERENCE"
               }
             ],
-            "sourceGraphDigest": "630c07c867af4521394113deed96f47b61ef18f18c8e670a17ed53f50211b6e6",
+            "sourceGraphDigest": "3bbfee4b97b85a4fe6878f82838e3245ac87000b9cdb2ef287e3cc1abfd402dc",
             "code": "// shifted\nimport {helper} from 'tiny'; export function main(n){return helper(n)+Math.random();}",
             "map": null
           }
@@ -445,7 +445,7 @@
                 "message": "src/main.js#main: UNKNOWN_REFERENCE"
               }
             ],
-            "sourceGraphDigest": "2ba973f96a9f5be674286f42d3e85ceb1b11546171e2149765d7785d95b318cd"
+            "sourceGraphDigest": "bf34c423fa69a134244777ffbeb1be2f8b5f4cf16cb6f9b796cb5c1083d56f46"
           },
           "transform": {
             "targets": [],
@@ -553,7 +553,7 @@
                 "message": "src/main.js#main: UNKNOWN_REFERENCE"
               }
             ],
-            "sourceGraphDigest": "2ba973f96a9f5be674286f42d3e85ceb1b11546171e2149765d7785d95b318cd",
+            "sourceGraphDigest": "bf34c423fa69a134244777ffbeb1be2f8b5f4cf16cb6f9b796cb5c1083d56f46",
             "code": "import {helper} from 'tiny'; export function main(n){return helper(n)+Math.random();}",
             "map": null
           },
@@ -663,7 +663,7 @@
                 "message": "src/main.js#main: UNKNOWN_REFERENCE"
               }
             ],
-            "sourceGraphDigest": "0132619b4dfd4da926bceafb91c7946f84c22fdd3f896ac43304912fa86540e3",
+            "sourceGraphDigest": "ce6b9ca7f27e6e19b5093765e6ebc89ba872b93b085271490fc831f776f8ccdf",
             "code": "// shifted\nimport {helper} from 'tiny'; export function main(n){return helper(n)+Math.random();}",
             "map": null
           }
@@ -684,11 +684,11 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "1f5fa0434ebd603605d238255305368d27d64b8bf58970162d8f4e0a7c35e1f5"
+            "sourceGraphDigest": "2104c39aaf694611032ca7af75d776ed71b425f840bd7e1ea0e665e0d418f15c"
           },
           "transform": {
             "targets": [
@@ -700,12 +700,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "1f5fa0434ebd603605d238255305368d27d64b8bf58970162d8f4e0a7c35e1f5",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"1f5fa0434ebd603605d238255305368d27d64b8bf58970162d8f4e0a7c35e1f5\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "2104c39aaf694611032ca7af75d776ed71b425f840bd7e1ea0e665e0d418f15c",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"2104c39aaf694611032ca7af75d776ed71b425f840bd7e1ea0e665e0d418f15c\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [
@@ -728,12 +728,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "b62b6f7a21fd3cb3d314548a6471d12fc0825080bd84daae1e487eb4afe2d1cf",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"b62b6f7a21fd3cb3d314548a6471d12fc0825080bd84daae1e487eb4afe2d1cf\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "f5805ae4de964a16b3e82a686d55fcddb2dd08602f5f324c65498ac1861a2cb1",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"f5805ae4de964a16b3e82a686d55fcddb2dd08602f5f324c65498ac1861a2cb1\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [
@@ -758,11 +758,11 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "69fc3692a225f9ecc86dc1f59fcf3a71747449bf11ce63b0bb33d206585df8d6"
+            "sourceGraphDigest": "4aa92cec03ae1835f51f96d56581efc2f38afc8f5c11bf7ffe65536eda106e9c"
           },
           "transform": {
             "targets": [
@@ -774,12 +774,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "69fc3692a225f9ecc86dc1f59fcf3a71747449bf11ce63b0bb33d206585df8d6",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"69fc3692a225f9ecc86dc1f59fcf3a71747449bf11ce63b0bb33d206585df8d6\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "4aa92cec03ae1835f51f96d56581efc2f38afc8f5c11bf7ffe65536eda106e9c",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"4aa92cec03ae1835f51f96d56581efc2f38afc8f5c11bf7ffe65536eda106e9c\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [
@@ -802,12 +802,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "0064313e00432e9f550ef19c09579bc5c988b84016102c6bc641afb5939558fa",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"0064313e00432e9f550ef19c09579bc5c988b84016102c6bc641afb5939558fa\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "4aabc8761cb48b92fe01e5cadf93b54b6357469012b12e981ad69ae019f05bfb",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"4aabc8761cb48b92fe01e5cadf93b54b6357469012b12e981ad69ae019f05bfb\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [
@@ -837,11 +837,11 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "a8aaf9d0fcb67499710b9c2d0ccc7850da66d7d42c5bd96c377f370ad0654544"
+            "sourceGraphDigest": "f81673afa341ae9a10ed9ebee132687c506118563aa141a91b8f74f0860638cf"
           },
           "transform": {
             "targets": [
@@ -853,12 +853,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "a8aaf9d0fcb67499710b9c2d0ccc7850da66d7d42c5bd96c377f370ad0654544",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"a8aaf9d0fcb67499710b9c2d0ccc7850da66d7d42c5bd96c377f370ad0654544\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "f81673afa341ae9a10ed9ebee132687c506118563aa141a91b8f74f0860638cf",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"f81673afa341ae9a10ed9ebee132687c506118563aa141a91b8f74f0860638cf\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [
@@ -881,12 +881,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "8044f4c79ab5101a962e859fb8ed07b234e11a7ae6a691989477dbb5e5d58ae1",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"8044f4c79ab5101a962e859fb8ed07b234e11a7ae6a691989477dbb5e5d58ae1\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "ff0f606add828a455240a5484291bd8ee2736410dfc2dfa7da795c5e87c52594",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"ff0f606add828a455240a5484291bd8ee2736410dfc2dfa7da795c5e87c52594\",\"generation\":\"1\",\"environment\":\"node\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [
@@ -911,11 +911,11 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "03ddd5a1bf9ddd49988758aa99696015f13263b0bb790c3ba6e8514caf40cb7e"
+            "sourceGraphDigest": "88bef7faf0b38b071394380670f8bc6952d3a0a476fffa129b407508627eb02e"
           },
           "transform": {
             "targets": [
@@ -927,12 +927,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "03ddd5a1bf9ddd49988758aa99696015f13263b0bb790c3ba6e8514caf40cb7e",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"03ddd5a1bf9ddd49988758aa99696015f13263b0bb790c3ba6e8514caf40cb7e\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "88bef7faf0b38b071394380670f8bc6952d3a0a476fffa129b407508627eb02e",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"88bef7faf0b38b071394380670f8bc6952d3a0a476fffa129b407508627eb02e\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [
@@ -955,12 +955,12 @@
                     "main"
                   ]
                 },
-                "replayExport": "__replaylock_dev_abb7d6c34ba63476432dc22e"
+                "replayExport": "__stillholds_dev_abb7d6c34ba63476432dc22e"
               }
             ],
             "diagnostics": [],
-            "sourceGraphDigest": "efe96818008312f0c7124457436d3e258c66a8c4112f7c35ab3d68d1a72a3605",
-            "code": "import { observeDevCall as __replaylock_dev_observe, withDevContext as __replaylock_dev_context, devEffect as __replaylock_dev_effect } from \"replaylock/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __replaylock_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"efe96818008312f0c7124457436d3e258c66a8c4112f7c35ab3d68d1a72a3605\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__replaylock_dev_frame0) => {return ((__replaylock_dev_binding0, __replaylock_dev_args1) => __replaylock_dev_context(__replaylock_dev_frame0, () => __replaylock_dev_binding0[1].apply(__replaylock_dev_binding0[0], __replaylock_dev_args1)))([void 0, helper], [n])+((__replaylock_dev_binding2, __replaylock_dev_args3) => __replaylock_dev_effect(__replaylock_dev_frame0, \"Math.random\", __replaylock_dev_args3, () => __replaylock_dev_binding2[1].apply(__replaylock_dev_binding2[0], __replaylock_dev_args3)))(((__replaylock_dev_receiver4) => [__replaylock_dev_receiver4, __replaylock_dev_receiver4.random])(Math), []);}, false); }",
+            "sourceGraphDigest": "99cddbb93f8b060c96ac67a821b1af2a4c3772d7f95b5b6a6553c86c69d4d30b",
+            "code": "import { observeDevCall as __stillholds_dev_observe, withDevContext as __stillholds_dev_context, devEffect as __stillholds_dev_effect } from \"stillholds/dev/runtime\";\n// shifted\nimport {helper} from 'tiny'; export function main(n){ return __stillholds_dev_observe({\"locator\":{\"module\":\"src/main.js\",\"kind\":\"export\",\"namePath\":[\"main\"]},\"sourceGraphDigest\":\"99cddbb93f8b060c96ac67a821b1af2a4c3772d7f95b5b6a6553c86c69d4d30b\",\"generation\":\"1\",\"environment\":\"browser\"}, [...arguments], (__stillholds_dev_frame0) => {return ((__stillholds_dev_binding0, __stillholds_dev_args1) => __stillholds_dev_context(__stillholds_dev_frame0, () => __stillholds_dev_binding0[1].apply(__stillholds_dev_binding0[0], __stillholds_dev_args1)))([void 0, helper], [n])+((__stillholds_dev_binding2, __stillholds_dev_args3) => __stillholds_dev_effect(__stillholds_dev_frame0, \"Math.random\", __stillholds_dev_args3, () => __stillholds_dev_binding2[1].apply(__stillholds_dev_binding2[0], __stillholds_dev_args3)))(((__stillholds_dev_receiver4) => [__stillholds_dev_receiver4, __stillholds_dev_receiver4.random])(Math), []);}, false); }",
             "map": {
               "version": 3,
               "sources": [

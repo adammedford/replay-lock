@@ -4,8 +4,8 @@ Run these maintainer commands from the repository with Node 22 and the locked de
 
 ```sh
 npm run build
-npm pack --pack-destination /tmp/replaylock-final
-npm run bench:dev -- --baseline /path/to/baseline.tgz --final /tmp/replaylock-final/replaylock-0.1.0.tgz --output docs/pilots/performance.json
+npm pack --pack-destination /tmp/stillholds-final
+npm run bench:dev -- --baseline /path/to/baseline.tgz --final /tmp/stillholds-final/stillholds-0.1.0.tgz --output docs/pilots/performance.json
 npm run bench:dev -- --check docs/pilots/performance.json
 ```
 
@@ -25,4 +25,4 @@ npm run conformance:dev -- --seed 3 --realm browser
 npm run conformance:dev -- --extended
 ```
 
-The normal suite uses 32 reproducible seeds in Node and Chromium, each under normal, reverse and interleaved settlement orders. It compares original/instrumented completions, native call order/counts and input mutation, then replays captured calls offline. Excluded mutation programs must remain uninstrumented with diagnostics. Shared runtime checks cover observer exceptions, capacity exhaustion and detached work. The extended suite uses 1000 seeds. Failures save their exact generated source and seed under `.replaylock/conformance-failures/`; reduce a failure to a stable acceptance fixture before fixing it.
+The normal suite uses 32 reproducible seeds in Node and Chromium, each under normal, reverse and interleaved settlement orders. It compares original/instrumented completions, native call order/counts and input mutation, then replays captured calls offline. Excluded mutation programs must remain uninstrumented with diagnostics. Shared runtime checks cover observer exceptions, capacity exhaustion and detached work. The extended suite uses 1000 seeds. Failures save their exact generated source and seed under `.stillholds/conformance-failures/`; reduce a failure to a stable acceptance fixture before fixing it.

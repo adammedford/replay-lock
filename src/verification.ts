@@ -149,7 +149,7 @@ async function prepareTarget(
     throw new VerificationPreflightError(
       "CAPTURE_POLICY_CHANGED",
       locator,
-      "the callable has an invalid ReplayLock source policy",
+      "the callable has an invalid StillHolds source policy",
     );
   }
 
@@ -282,7 +282,7 @@ function sourcePolicy(node: ts.Node): SourcePolicy {
   let excluded = false;
   let invalid = false;
   const tags = ts.getJSDocTags(node).filter(
-    (tag) => tag.tagName.text === "replaylock" && tag.parent.parent === node,
+    (tag) => tag.tagName.text === "stillholds" && tag.parent.parent === node,
   );
   for (const tag of tags) {
     const comment = jsDocCommentText(tag.comment).trim();

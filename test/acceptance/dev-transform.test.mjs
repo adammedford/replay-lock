@@ -13,10 +13,10 @@ import { decodeDevValue } from "../../dist/dev-values.js";
 const runtimeImport = new URL("../../dist/dev-runtime.js", import.meta.url).href;
 const defaults = {
   capture: { mode: "automatic", include: ["**/*"], exclude: [] },
-  effects: { randomness: true, time: true, fetch: true, filesystem: true, environment: ["REPLAYLOCK_TEST_COLOR", "MODE"] },
+  effects: { randomness: true, time: true, fetch: true, filesystem: true, environment: ["STILLHOLDS_TEST_COLOR", "MODE"] },
 };
 function project(t, files) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "replaylock-dev-transform-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "stillholds-dev-transform-"));
   t.after(() => { configureDevRuntime(undefined); rmSync(root, { recursive: true, force: true }); });
   for (const [name, contents] of Object.entries({ "package.json": '{"type":"module"}', ...files })) put(root, name, contents);
   return root;
@@ -84,7 +84,7 @@ import { performance as perf } from "node:perf_hooks";
 const { random: sample } = Math;
 export function entry() {
   const now = Date.now;
-  return [sample(), uuid(), now(), Date(), new Date(), perf.now(), process.env.REPLAYLOCK_TEST_COLOR];
+  return [sample(), uuid(), now(), Date(), new Date(), perf.now(), process.env.STILLHOLDS_TEST_COLOR];
 }` });
   const result = transform(root, "source.ts", { replay: true });
   assert.deepEqual(result.diagnostics, []);
@@ -559,10 +559,10 @@ export function outer() { const nested = ({ v = 1 }: { v?: number }) => v * 2; r
 
 test("source policies, selection, and disabled effects cannot be bypassed by callers", (t) => {
   const root = project(t, {
-    "source.ts": `/** @replaylock exclude hidden effects */
+    "source.ts": `/** @stillholds exclude hidden effects */
 function excluded() { return Math.random(); }
 export function entry() { return excluded(); }
-/** @replaylock capture */
+/** @stillholds capture */
 export function safe(n: number) { return n + 1; }
 export function other(n: number) { return n - 1; }`,
     "ignored.ts": `export function ignored() { return Math.random(); }`,
@@ -615,7 +615,7 @@ export function owner(outer: number) {
   if (outer) { function repeated(n: number) { return n + 1; } }
   else { function repeated(n: number) { return n + 2; } }
 }
-/** @replaylock exclude no capture in this subtree */
+/** @stillholds exclude no capture in this subtree */
 export function excluded() { function hidden() { return Math.random(); } return hidden(); }
 ` });
   const result = transform(root, "source.ts", { replay: true });
@@ -667,7 +667,7 @@ test("browser environment and every Response reader use the frozen operation sig
   assert.deepEqual(blocks, []);
   assert.deepEqual(ops(observations[0]), ["fetch", "Response.json", "fetch", "Response.arrayBuffer", "import.meta.env"]);
   assert.deepEqual(await replayDevTrace(observations[0].trace, () => module.entry()), original);
-  assert.equal(transform(root, "source.ts", { environment: "browser", code: `export function entry() { return process.env.REPLAYLOCK_TEST_COLOR; }` }).targets.length, 0);
+  assert.equal(transform(root, "source.ts", { environment: "browser", code: `export function entry() { return process.env.STILLHOLDS_TEST_COLOR; }` }).targets.length, 0);
 });
 
 test("conditional package exports use the import source and manifest changes invalidate the graph", (t) => {
@@ -685,7 +685,7 @@ test("conditional package exports use the import source and manifest changes inv
 
 test("untraced ambient snapshots, module getters, and inaccessible block functions cannot become replay targets", (t) => {
   for (const source of [
-    `const initial = process.env.REPLAYLOCK_TEST_COLOR; export function entry() { return initial; }`,
+    `const initial = process.env.STILLHOLDS_TEST_COLOR; export function entry() { return initial; }`,
     `const values = { get value() { return Math.random(); } }; export function entry() { return values.value; }`,
     `export function entry() { const values = { get value() { return Math.random(); } }; return values.value; }`,
     `export function entry() { return globalThis.customAmbient; }`,
@@ -697,7 +697,7 @@ test("untraced ambient snapshots, module getters, and inaccessible block functio
   }
   const root = project(t, {
     "source.ts": `import { initial } from "./snapshot.js"; export function entry() { return initial; }`,
-    "snapshot.ts": `export const initial = process.env.REPLAYLOCK_TEST_COLOR;`,
+    "snapshot.ts": `export const initial = process.env.STILLHOLDS_TEST_COLOR;`,
   });
   assert.deepEqual(transform(root).targets, []);
 });

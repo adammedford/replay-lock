@@ -10,7 +10,7 @@ import vm from "node:vm";
 import {
   ValueAdapterConfigurationError,
   createValueAdapterRegistry,
-  defineReplayLock,
+  defineStillHolds,
   defineValueAdapter,
 } from "../../dist/adapters.js";
 import { CanonicalLimitError, UnsupportedValueError, encodeCanonicalValue } from "../../dist/canonical.js";
@@ -37,7 +37,7 @@ function adapter(type, id = "example.value", overrides = {}) {
 }
 
 function registry(...adapters) {
-  return createValueAdapterRegistry(defineReplayLock({ valueAdapters: adapters }));
+  return createValueAdapterRegistry(defineStillHolds({ valueAdapters: adapters }));
 }
 
 function assertConfigurationCode(operation, code) {
@@ -46,10 +46,10 @@ function assertConfigurationCode(operation, code) {
 }
 
 test("project configuration discovery uses identical regular-file semantics", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-config-discovery-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-config-discovery-"));
   try {
-    await mkdir(path.join(project, "replaylock.config.ts"));
-    const fallback = path.join(project, "replaylock.config.cjs");
+    await mkdir(path.join(project, "stillholds.config.ts"));
+    const fallback = path.join(project, "stillholds.config.cjs");
     await writeFile(fallback, "module.exports = {};\n");
     assert.equal(await findProjectConfiguration(project), fallback);
     assert.equal(findProjectConfigurationSync(project), fallback);
@@ -111,7 +111,7 @@ test("adapter registration diagnostics verified", async () => {
       );
     }
 
-    await writeFile(path.join(project, "replaylock.config.ts"), invalidConfiguration("id-conflict"));
+    await writeFile(path.join(project, "stillholds.config.ts"), invalidConfiguration("id-conflict"));
     const idConflict = runRecord(project);
     assert.equal(idConflict.status, 2, output(idConflict));
     assert.match(
@@ -119,7 +119,7 @@ test("adapter registration diagnostics verified", async () => {
       /VALUE_ADAPTER_ID_CONFLICT VALUE_ADAPTER_REGISTRY_FAILED VALUE_ADAPTER_ID_DUPLICATE/,
     );
 
-    await writeFile(path.join(project, "replaylock.config.ts"), invalidConfiguration("prototype-conflict"));
+    await writeFile(path.join(project, "stillholds.config.ts"), invalidConfiguration("prototype-conflict"));
     const prototypeConflict = runRecord(project);
     assert.equal(prototypeConflict.status, 2, output(prototypeConflict));
     assert.match(
@@ -218,12 +218,12 @@ test("adapted traversal budgets verified", () => {
 });
 
 async function invalidProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-invalid-adapter-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-invalid-adapter-"));
   await cp(fixtureRoot, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(repositoryRoot, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   await writeFile(path.join(project, "src", "calculation.ts"), `
-/** @replaylock capture */
+/** @stillholds capture */
 export function calculate(left: number, right: number): number {
   return left + right;
 }
@@ -236,10 +236,10 @@ test("target stays behind setup", () => {
   writeFileSync("target-ran", "yes");
 });
 `);
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock, defineValueAdapter } from "replaylock";
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds, defineValueAdapter } from "stillholds";
 class Value {}
-export default defineReplayLock({ valueAdapters: [defineValueAdapter({
+export default defineStillHolds({ valueAdapters: [defineValueAdapter({
   type: Value, id: "not-namespaced", version: 1,
   serialize() { return {}; }, deserialize() { return new Value(); },
 })] });
@@ -251,7 +251,7 @@ function invalidConfiguration(kind) {
   const secondType = kind === "id-conflict" ? "OtherValue" : "Value";
   const secondId = kind === "id-conflict" ? "example.same" : "example.other";
   return `
-import { defineReplayLock, defineValueAdapter } from "replaylock";
+import { defineStillHolds, defineValueAdapter } from "stillholds";
 class Value {}
 class OtherValue {}
 const first = defineValueAdapter({
@@ -262,18 +262,18 @@ const second = defineValueAdapter({
   type: ${secondType}, id: "${secondId}", version: 1,
   serialize() { return {}; }, deserialize() { return new ${secondType}(); },
 });
-export default defineReplayLock({ valueAdapters: [first, second] });
+export default defineStillHolds({ valueAdapters: [first, second] });
 `;
 }
 
 async function realmProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-adapter-realms-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-adapter-realms-"));
   await cp(fixtureRoot, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(repositoryRoot, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   await writeFile(path.join(project, "vitest.config.ts"), `
-import { replaylock } from "replaylock/vite";
-export default { plugins: [replaylock()], test: {
+import { stillholds } from "stillholds/vite";
+export default { plugins: [stillholds()], test: {
   globals: true, include: ["test/**/*.test.ts"], pool: "forks", maxWorkers: 2, fileParallelism: true,
 } };
 `);
@@ -283,15 +283,15 @@ export class Money { constructor(readonly cents: number) {} }
   await writeFile(path.join(project, "src", "calculation.ts"), `
 import { Money } from "./money.js";
 /**
- * @replaylock capture
- * @replaylock assume-pure reviewed domain-value access
+ * @stillholds capture
+ * @stillholds assume-pure reviewed domain-value access
  */
 export function cents(value: Money): number { return value.cents; }
 `);
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock, defineValueAdapter } from "replaylock";
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds, defineValueAdapter } from "stillholds";
 import { Money } from "./src/money.js";
-export default defineReplayLock({ valueAdapters: [defineValueAdapter({
+export default defineStillHolds({ valueAdapters: [defineValueAdapter({
   type: Money, id: "example.money", version: 1,
   serialize(value: Money) { return { cents: value.cents }; },
   deserialize(payload: unknown) { return new Money((payload as { cents: number }).cents); },
@@ -300,7 +300,7 @@ export default defineReplayLock({ valueAdapters: [defineValueAdapter({
   for (const name of ["a", "b"]) {
     await writeFile(path.join(project, "test", `${name}.test.ts`), `
 import { writeFileSync } from "node:fs";
-import { valueAdapterRegistry } from "virtual:replaylock/value-adapters";
+import { valueAdapterRegistry } from "virtual:stillholds/value-adapters";
 import { cents } from "../src/calculation.js";
 import { Money } from "../src/money.js";
 test("worker ${name}", () => {
@@ -320,8 +320,8 @@ test("worker ${name}", () => {
 
 function runRecord(project) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cliPath, "record", "--", process.execPath, vitestPath, "run", "--config", "vitest.config.ts"], {
     cwd: project, encoding: "utf8", env: environment, timeout: 30_000,
   });

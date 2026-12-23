@@ -1,5 +1,5 @@
 {
-  "name": "replaylock",
+  "name": "stillholds",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
@@ -14,7 +14,7 @@
   },
   "type": "module",
   "bin": {
-    "replaylock": "./dist/cli.js"
+    "stillholds": "./dist/cli.js"
   },
   "exports": {
     ".": {

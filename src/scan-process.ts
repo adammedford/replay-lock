@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-export const scanWorkerArgument = "--replaylock-scan-worker";
+export const scanWorkerArgument = "--stillholds-scan-worker";
 
 // A configuration module can open resources before Vite owns its plugins.
 // Keep those resources, including non-detached descendants, outside the CLI.

@@ -20,7 +20,7 @@ assert.equal(`npm@${runNpm(["--version"], root).trim()}`, manifest.packageManage
 if (arguments_.length === 0) runNpm(["run", "build", "--silent"], root);
 
 // Spaces in both paths keep subprocess argument handling part of the smoke test.
-const temporary = await mkdtemp(path.join(os.tmpdir(), "replaylock packed consumer "));
+const temporary = await mkdtemp(path.join(os.tmpdir(), "stillholds packed consumer "));
 try {
   const tarballs = path.join(temporary, "packed artifact");
   const consumer = path.join(temporary, "clean consumer");
@@ -41,7 +41,7 @@ try {
   assert.ok((await lstat(tarball)).isFile(), "npm pack must create the tarball it reports");
 
   await writeFile(path.join(consumer, "package.json"), JSON.stringify({
-    name: "replaylock-packed-consumer",
+    name: "stillholds-packed-consumer",
     version: "1.0.0",
     private: true,
     type: "module",
@@ -52,7 +52,7 @@ try {
   // tarball's full dependency graph with the modern peer resolver. The
   // legacy resolver still performs a real clean installation, while avoiding
   // that npm implementation defect. The generated consumer lockfile also
-  // exercises ReplayLock's supported project-lockfile contract.
+  // exercises StillHolds' supported project-lockfile contract.
   runNpm([
     "install",
     tarball,
@@ -61,7 +61,7 @@ try {
     "--no-audit",
     "--no-fund",
   ], consumer);
-  const installed = path.join(consumer, "node_modules", "replaylock");
+  const installed = path.join(consumer, "node_modules", "stillholds");
   assert.equal((await lstat(installed)).isSymbolicLink(), false, "the consumer must install extracted package files");
   assert.notEqual(await realpath(installed), await realpath(root), "the consumer must not resolve the checkout");
   const installedManifest = JSON.parse(await readFile(path.join(installed, "package.json"), "utf8"));
@@ -76,9 +76,9 @@ try {
     assert.ok((await lstat(path.join(installed, packagePath(target)))).isFile(), `${target} must resolve to an installed file`);
   }
 
-  const cli = path.join(installed, packagePath(installedManifest.bin.replaylock));
+  const cli = path.join(installed, packagePath(installedManifest.bin.stillholds));
   assert.ok((await readFile(cli, "utf8")).startsWith("#!/usr/bin/env node"), "installed CLI must retain its executable shebang");
-  const shim = path.join(consumer, "node_modules", ".bin", process.platform === "win32" ? "replaylock.cmd" : "replaylock");
+  const shim = path.join(consumer, "node_modules", ".bin", process.platform === "win32" ? "stillholds.cmd" : "stillholds");
   await access(shim, process.platform === "win32" ? constants.F_OK : constants.X_OK);
   if (process.platform !== "win32") await access(cli, constants.X_OK);
 
@@ -86,18 +86,18 @@ try {
     import assert from "node:assert/strict";
     import { createRequire } from "node:module";
     import { dirname, join } from "node:path";
-    import { REPLAYLOCK_VERSION, defineReplayLock, defineValueAdapter } from "replaylock";
-    import { replaylock } from "replaylock/vite";
-    import { observeCall } from "replaylock/vite/runtime";
-    import { observeDevCall } from "replaylock/dev/runtime";
-    assert.equal(REPLAYLOCK_VERSION, ${JSON.stringify(manifest.version)});
-    assert.equal(typeof defineReplayLock, "function");
+    import { STILLHOLDS_VERSION, defineStillHolds, defineValueAdapter } from "stillholds";
+    import { stillholds } from "stillholds/vite";
+    import { observeCall } from "stillholds/vite/runtime";
+    import { observeDevCall } from "stillholds/dev/runtime";
+    assert.equal(STILLHOLDS_VERSION, ${JSON.stringify(manifest.version)});
+    assert.equal(typeof defineStillHolds, "function");
     assert.equal(typeof defineValueAdapter, "function");
-    assert.equal(replaylock().name, "replaylock");
+    assert.equal(stillholds().name, "stillholds");
     assert.equal(typeof observeCall, "function");
     assert.equal(typeof observeDevCall, "function");
-    assert.equal(replaylock({ dev: true }).name, "replaylock:dev");
-    const require = createRequire(import.meta.resolve("replaylock"));
+    assert.equal(stillholds({ dev: true }).name, "stillholds:dev");
+    const require = createRequire(import.meta.resolve("stillholds"));
     console.log(join(dirname(require.resolve("vitest/package.json")), "vitest.mjs"));
   `], consumer, { stdoutOnly: true });
   const vitestCli = imports.trim();
@@ -107,7 +107,7 @@ try {
 
   await mkdir(path.join(consumer, "src"));
   await mkdir(path.join(consumer, "test"));
-  await writeFile(path.join(consumer, "src", "calculation.ts"), `/** @replaylock capture */
+  await writeFile(path.join(consumer, "src", "calculation.ts"), `/** @stillholds capture */
 export function calculate(left: number, right: number): number {
   return left + right;
 }
@@ -119,17 +119,17 @@ test("the consumer naturally calls its captured function", () => {
   expect(calculate(2, 3)).toBe(5);
 });
 `);
-  await writeFile(path.join(consumer, "vitest.config.ts"), `import { replaylock } from "replaylock/vite";
+  await writeFile(path.join(consumer, "vitest.config.ts"), `import { stillholds } from "stillholds/vite";
 
 export default {
-  plugins: [replaylock()],
+  plugins: [stillholds()],
   test: { include: ["test/**/*.test.ts"] },
 };
 `);
 
   // Exercise npm's installed command shim once, including npm.cmd platforms.
   // Subsequent argv-only node launches keep record's nested command shell-free.
-  runNpm(["exec", "--offline", "--no", "--", "replaylock", "scan"], consumer);
+  runNpm(["exec", "--offline", "--no", "--", "stillholds", "scan"], consumer);
   const recorded = runCli(cli, ["record", "--", process.execPath, vitestCli, "run", "--config", "vitest.config.ts"], consumer);
   assert.match(recorded, /Recorded 1 candidate\(s\)/);
 
@@ -137,8 +137,8 @@ export default {
   assert.equal(observations.length, 1, "record must observe exactly one natural call, not synthesize calls");
   assert.deepEqual(observations[0].arguments, [2, 3]);
   assert.deepEqual(observations[0].completion, { kind: "return", value: 5 });
-  const pending = path.join(consumer, ".replaylock", "observations", "pending");
-  const cases = path.join(consumer, ".replaylock", "cases");
+  const pending = path.join(consumer, ".stillholds", "observations", "pending");
+  const cases = path.join(consumer, ".stillholds", "cases");
   const candidates = await jsonFiles(pending);
   assert.equal(candidates.length, 1);
   const candidate = JSON.parse(await readFile(path.join(pending, candidates[0]), "utf8"));
@@ -190,18 +190,18 @@ export default {
     import assert from 'node:assert/strict';
     import { readdir, readFile } from 'node:fs/promises';
     import { createServer } from 'vite';
-    import { replaylock } from 'replaylock/vite';
-    const server = await createServer({configFile:false,plugins:[replaylock({dev:true})],server:{host:'127.0.0.1',port:0}});
+    import { stillholds } from 'stillholds/vite';
+    const server = await createServer({configFile:false,plugins:[stillholds({dev:true})],server:{host:'127.0.0.1',port:0}});
     try {
       await server.listen();
       let names = [];
       for (let n=0; n<100 && !names.length; n++) {
-        try { names = await readdir('.replaylock/dev'); } catch {}
+        try { names = await readdir('.stillholds/dev'); } catch {}
         if (!names.length) await new Promise(resolve=>setTimeout(resolve,20));
       }
-      const manifest = JSON.parse(await readFile('.replaylock/dev/'+names[0], 'utf8'));
+      const manifest = JSON.parse(await readFile('.stillholds/dev/'+names[0], 'utf8'));
       async function control(action) {
-        const response = await fetch(manifest.url+'__replaylock/'+action, {method:'POST',headers:{'X-ReplayLock-Token':manifest.token},body:'{}'});
+        const response = await fetch(manifest.url+'__stillholds/'+action, {method:'POST',headers:{'X-StillHolds-Token':manifest.token},body:'{}'});
         assert.equal(response.status,200,await response.clone().text());
         return response.json();
       }
@@ -218,10 +218,10 @@ export default {
   assert.match(runCli(cli, ["verify"], consumer), /Verified 1 V2 case\(s\)/);
   runNode(["--conditions=browser", "--input-type=module", "--eval", `
     import assert from 'node:assert/strict';
-    import { defineReplayLock, defineValueAdapter } from 'replaylock';
-    assert.ok(import.meta.resolve('replaylock').endsWith('/dev-browser-api.js'));
+    import { defineStillHolds, defineValueAdapter } from 'stillholds';
+    assert.ok(import.meta.resolve('stillholds').endsWith('/dev-browser-api.js'));
     assert.equal(typeof defineValueAdapter,'function');
-    assert.equal(defineReplayLock({capture:{mode:'automatic'}}).capture.mode,'automatic');
+    assert.equal(defineStillHolds({capture:{mode:'automatic'}}).capture.mode,'automatic');
   `], consumer);
 } finally {
   await rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
@@ -235,11 +235,11 @@ function assertPackedFiles(names) {
     "package.json", "README.md", "LICENSE", "SECURITY.md", "CONTRIBUTING.md",
     "docs/value-adapters.md", "docs/trusted-packages.md", "docs/troubleshooting.md",
     "docs/pilot-checklist.md", "docs/ci.md", "docs/development-recording.md",
-    "examples/github-actions/replaylock-verify.yml", "examples/github-actions/report-verify-exit.sh",
-    ...exportTargets(manifest.exports).map(packagePath), packagePath(manifest.bin.replaylock),
+    "examples/github-actions/stillholds-verify.yml", "examples/github-actions/report-verify-exit.sh",
+    ...exportTargets(manifest.exports).map(packagePath), packagePath(manifest.bin.stillholds),
   ];
   for (const name of required) assert.ok(paths.has(name), `${name} must ship in the package`);
-  const privateRoots = new Set(["src", "test", "tests", "scripts", ".github", ".unlazy", ".replaylock"]);
+  const privateRoots = new Set(["src", "test", "tests", "scripts", ".github", ".unlazy", ".stillholds"]);
   for (const name of names) {
     const privateFile = name === "GATES.md" || /^tsconfig(?:\.[^/]*)?\.json$/.test(name);
     assert.ok(!privateRoots.has(name.split("/")[0]) && !privateFile, `${name} must not ship in the package`);
@@ -309,7 +309,7 @@ async function jsonFiles(directory) {
 }
 
 async function completedObservations(consumer) {
-  const sessions = path.join(consumer, ".replaylock", "observations", "sessions");
+  const sessions = path.join(consumer, ".stillholds", "observations", "sessions");
   const observations = [];
   for (const session of await readdir(sessions)) {
     const workers = path.join(sessions, session, "workers");

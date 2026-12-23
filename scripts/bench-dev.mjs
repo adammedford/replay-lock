@@ -31,7 +31,7 @@ async function run(argv,{cwd=repo,output}={}){
 }
 export async function benchmark({baseline,final,output,extended=false}){
   assert.match(process.versions.node,/^22\./);assert.ok(baseline&&final,'--baseline and --final packed tarballs are required');
-  const temporary=await mkdtemp(path.join(tmpdir(),'replaylock-bench-pair-'));
+  const temporary=await mkdtemp(path.join(tmpdir(),'stillholds-bench-pair-'));
   const report={schemaVersion:1,generatedAt:new Date().toISOString(),pairs:5,extended,measurement:'analysis plus all source transforms; edit through changed module transform; serial fresh-process replay',environment:{node:process.versions.node,platform:process.platform,arch:process.arch,cpu:cpus()[0]?.model},runnerSha256:digest(await readFile(new URL('./bench-dev-worker.mjs',import.meta.url))),baseline:{sha256:digest(await readFile(baseline))},final:{sha256:digest(await readFile(final))},runs:[]};
   await mkdir(path.dirname(path.resolve(output)),{recursive:true});
   try{

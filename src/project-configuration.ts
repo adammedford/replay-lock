@@ -3,12 +3,12 @@ import { stat } from "node:fs/promises";
 import path from "node:path";
 
 const supportedConfigurationFilenames = [
-  "replaylock.config.ts",
-  "replaylock.config.mts",
-  "replaylock.config.js",
-  "replaylock.config.mjs",
-  "replaylock.config.cts",
-  "replaylock.config.cjs",
+  "stillholds.config.ts",
+  "stillholds.config.mts",
+  "stillholds.config.js",
+  "stillholds.config.mjs",
+  "stillholds.config.cts",
+  "stillholds.config.cjs",
 ] as const;
 
 export async function findProjectConfiguration(

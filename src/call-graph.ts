@@ -690,7 +690,7 @@ function isRuntimeImport(statement: ts.ImportDeclaration): boolean {
 }
 function hasExcludeTag(node: ts.Node): boolean {
   return ts.getJSDocTags(node).some((tag) => {
-    if (tag.tagName.text !== "replaylock") return false;
+    if (tag.tagName.text !== "stillholds") return false;
     const comment = typeof tag.comment === "string" ? tag.comment : tag.comment ? tag.comment.map((part) => part.getText()).join("") : "";
     return comment.trim().startsWith("exclude");
   });

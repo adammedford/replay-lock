@@ -57,7 +57,7 @@ test('a genuine ceiling overrun validates as evidence requiring user review', ()
 });
 
 async function fixture() {
-  const root = await mkdtemp(path.join(tmpdir(), 'replaylock-human-evidence-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'stillholds-human-evidence-'));
   const cases = path.join(root, 'cases'); await mkdir(cases);
   const tarball = path.join(root, 'fixture.tgz'), reportFile = path.join(root, 'pilot.json'), output = path.join(root, 'session.json');
   // Synthetic bytes and cases exercise validation only. They are never published as human evidence.

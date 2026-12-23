@@ -1,7 +1,7 @@
-import { replaylock } from "replaylock/vite";
+import { stillholds } from "stillholds/vite";
 
 export default {
-  plugins: [replaylock()],
+  plugins: [stillholds()],
   test: {
     globals: true,
     include: ["test/**/*.test.ts"],

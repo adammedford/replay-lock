@@ -17,7 +17,7 @@ import { makeStateDirectory } from "./model.js";
 function failure(code: string, detail: string): never { throw Object.assign(new Error(`${code}: ${detail}`), { code }); }
 function identity(target: Pick<DevCase, "locator">): string { return JSON.stringify([target.locator.module, target.locator.kind, target.locator.namePath]); }
 
-const environmentTrackerId = "replaylock:verification-environment";
+const environmentTrackerId = "stillholds:verification-environment";
 const environmentTracker = `let missing;
 const proxies = new WeakMap();
 export function beginEnvironmentReads() { missing = new Set(); }
@@ -50,7 +50,7 @@ function trackImportMetaEnvironment(code: string, id: string) {
   }
   visit(source);
   if (!reads.length) return undefined;
-  let binding = "__replaylock_environment";
+  let binding = "__stillholds_environment";
   while (code.includes(binding)) binding += "_";
   const output = new MagicString(code);
   for (const read of reads) {
@@ -145,8 +145,8 @@ async function verifyIsolatedCases(root: string, cases: readonly DevCase[], opti
 type WorkerPhase = "validate" | "replay";
 
 async function runIsolatedGroups(root: string, groups: readonly DevCase[][], options: ResolvedDevOptions, phase: WorkerPhase): Promise<number> {
-  const directory = path.join(root, ".replaylock", "verify");
-  // Owner-only, matching every other `.replaylock/` directory. The files inside
+  const directory = path.join(root, ".stillholds", "verify");
+  // Owner-only, matching every other `.stillholds/` directory. The files inside
   // are 0600, but a world-traversable scratch directory still leaks metadata
   // (case filenames, counts, timing).
   await makeStateDirectory(directory);
@@ -210,10 +210,10 @@ export async function runDevVerificationWorker(input: WorkerInput): Promise<numb
   const vitestPath = fileURLToPath(import.meta.resolve("vitest"));
   const aliases = [
     { find: /^vitest$/, replacement: vitestPath },
-    { find: "replaylock/dev/runtime", replacement: runtimePath },
-    { find: "replaylock/dev/values", replacement: valuesPath },
-    { find: "replaylock/dev/diff", replacement: fileURLToPath(new URL("./dev-diff.js", import.meta.url)) },
-    { find: /^replaylock$/, replacement: fileURLToPath(new URL(realm === "browser" ? "./dev-browser-api.js" : "./index.js", import.meta.url)) },
+    { find: "stillholds/dev/runtime", replacement: runtimePath },
+    { find: "stillholds/dev/values", replacement: valuesPath },
+    { find: "stillholds/dev/diff", replacement: fileURLToPath(new URL("./dev-diff.js", import.meta.url)) },
+    { find: /^stillholds$/, replacement: fileURLToPath(new URL(realm === "browser" ? "./dev-browser-api.js" : "./index.js", import.meta.url)) },
   ];
   const replayModule = (id: string): string | undefined => {
     const cleanId = id.split("?")[0]!;
@@ -221,11 +221,11 @@ export async function runDevVerificationWorker(input: WorkerInput): Promise<numb
     return resolveCallableModuleLocator(root, cleanId).ok ? cleanId : undefined;
   };
   const plugin: Plugin = {
-    name: "replaylock-isolated-v2-replay", enforce: "pre",
+    name: "stillholds-isolated-v2-replay", enforce: "pre",
     resolveId(id) { if (id === environmentTrackerId) return `\0${environmentTrackerId}`; },
     load(id) { if (id === `\0${environmentTrackerId}`) return environmentTracker; },
     configResolved(config) {
-      // Replay runs on ReplayLock's own Vitest. Browser Mode dedupes `vitest`
+      // Replay runs on StillHolds' own Vitest. Browser Mode dedupes `vitest`
       // to the project root, where an application's copy (another version, or
       // one in an enclosing node_modules) would load a second runner and its
       // tests would never register. Resolve it from each importer instead.
@@ -234,7 +234,7 @@ export async function runDevVerificationWorker(input: WorkerInput): Promise<numb
         for (let index = dedupe.length - 1; index >= 0; index--) if (dedupe[index] === "vitest") dedupe.splice(index, 1);
       }
       // Browser Mode adds nested dependency hints relative to the application.
-      // Resolve its own hints from ReplayLock's dependency graph instead.
+      // Resolve its own hints from StillHolds' dependency graph instead.
       const include = config.optimizeDeps.include;
       if (include) config.optimizeDeps.include = include.map((entry) => {
         if (!entry.startsWith("vitest > ")) return entry;
@@ -252,14 +252,14 @@ export async function runDevVerificationWorker(input: WorkerInput): Promise<numb
     transform: { order: "pre", handler(code, id) {
       const cleanId = replayModule(id);
       if (!cleanId) return;
-      const transformed = project.transform({ root, id: cleanId, code, environment: realm, generation: "verify", options, replay: true, runtimeImport: "replaylock/dev/runtime" });
+      const transformed = project.transform({ root, id: cleanId, code, environment: realm, generation: "verify", options, replay: true, runtimeImport: "stillholds/dev/runtime" });
       return { code: transformed.code, map: transformed.map as null };
     } },
   };
   // A separate transform lets Vite compose this map with the instrumentation
   // map, preserving authored locations rather than mapping to intermediate text.
   const environmentPlugin: Plugin = {
-    name: "replaylock-verification-environment",
+    name: "stillholds-verification-environment",
     transform: { order: "pre", handler(code, id) {
       const cleanId = replayModule(id);
       if (!cleanId) return;
@@ -326,7 +326,7 @@ export async function runDevVerificationWorker(input: WorkerInput): Promise<numb
   const viteOptions = { ...mergeConfig(projectConfig, { configFile: false, root, plugins: [plugin, environmentPlugin], optimizeDeps, define, resolve: { alias: aliases }, server: { host: "127.0.0.1", fs: { allow: [root, libraryRoot] } } }), root, test: testOptions };
   // Browser Mode starts a separate Vite server from project options. An explicit
   // project carries the same source transforms and aliases into that realm.
-  const replayProject = { ...viteOptions, test: { ...testOptions, name: "replaylock-v2" } };
+  const replayProject = { ...viteOptions, test: { ...testOptions, name: "stillholds-v2" } };
   const rootTestOptions: import("vitest/node").TestUserConfig = { ...testOptions, projects: [replayProject] };
   viteOptions.test = rootTestOptions;
   const context = await startVitest("test", [], { root, config: false, watch: false, run: true }, viteOptions);
@@ -342,7 +342,7 @@ async function replayPlugins(entries: import("vite").PluginOption[]): Promise<Pl
   for (const entry of entries) {
     const resolved = await entry;
     if (Array.isArray(resolved)) result.push(...await replayPlugins(resolved));
-    else if (resolved && resolved.name !== "replaylock:dev" && resolved.name !== "replaylock") result.push(resolved);
+    else if (resolved && resolved.name !== "stillholds:dev" && resolved.name !== "stillholds") result.push(resolved);
   }
   return result;
 }
@@ -350,9 +350,9 @@ async function replayPlugins(entries: import("vite").PluginOption[]): Promise<Pl
 function harness(cases: DevCase[], targets: DevTarget[], configuration: string | undefined, realm: DevEnvironment, phase: WorkerPhase): string {
   const configurationImport = configuration ? `import configuration from ${JSON.stringify(`/@fs/${configuration}`)};` : "const configuration = {};";
   return `import { test } from 'vitest';
-import { configureDevRuntime, replayDevTrace } from 'replaylock/dev/runtime';
-import { encodeDevValue, decodeDevValue, validateDevAdapters } from 'replaylock/dev/values';
-import { describeDevCompletionDifference, describeDevTraceDifference } from 'replaylock/dev/diff';
+import { configureDevRuntime, replayDevTrace } from 'stillholds/dev/runtime';
+import { encodeDevValue, decodeDevValue, validateDevAdapters } from 'stillholds/dev/values';
+import { describeDevCompletionDifference, describeDevTraceDifference } from 'stillholds/dev/diff';
 import { beginEnvironmentReads, finishEnvironmentReads, trackEnvironment } from '${environmentTrackerId}';
 ${realm === "node" ? "import { types } from 'node:util';" : ""}
 ${configurationImport}

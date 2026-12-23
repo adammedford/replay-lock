@@ -10,11 +10,11 @@ export async function put(root, name, content) {
   await writeFile(path.join(root, name), content);
 }
 export async function fixture(t, files = {}) {
-  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'replaylock-usability-')));
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'stillholds-usability-')));
   t.after(() => rm(root, {recursive:true,force:true}));
   for (const [name, content] of Object.entries({'package.json':'{"name":"dev-fixture","type":"module","private":true}', 'package-lock.json':'{"lockfileVersion":3}', ...files})) await put(root, name, content);
   await mkdir(path.join(root,'node_modules'),{recursive:true});
-  await symlink(library, path.join(root,'node_modules/replaylock'), process.platform==='win32'?'junction':'dir');
+  await symlink(library, path.join(root,'node_modules/stillholds'), process.platform==='win32'?'junction':'dir');
   return root;
 }
 export async function jsonFiles(root, directory) {
@@ -27,7 +27,7 @@ export async function until(check, timeout = 15000) {
   throw new Error('condition timed out');
 }
 export async function control(manifest, operation) {
-  const response = await fetch(`${manifest.url}__replaylock/${operation}`, {method:'POST',headers:{'Content-Type':'application/json','X-ReplayLock-Token':manifest.token},body:'{}'});
+  const response = await fetch(`${manifest.url}__stillholds/${operation}`, {method:'POST',headers:{'Content-Type':'application/json','X-StillHolds-Token':manifest.token},body:'{}'});
   const body = await response.json();
   if(!response.ok) throw new Error(JSON.stringify(body));
   return body;

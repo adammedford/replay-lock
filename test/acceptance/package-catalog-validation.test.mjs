@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { defineReplayLock, TrustedPackageConfigurationError } from "../../dist/adapters.js";
+import { defineStillHolds, TrustedPackageConfigurationError } from "../../dist/adapters.js";
 import {
   emptyPackageCatalog,
   isPackageCallTrusted,
@@ -20,7 +20,7 @@ const vitestPath = path.join(repositoryRoot, "node_modules", "vitest", "vitest.m
 
 test("trusted package catalog structural validation verified", () => {
   assert.throws(
-    () => defineReplayLock({ trustedPackages: "not-an-array" }),
+    () => defineStillHolds({ trustedPackages: "not-an-array" }),
     (error) => error instanceof TrustedPackageConfigurationError && error.code === "TRUSTED_PACKAGE_DEFINITION_INVALID",
   );
   assert.throws(
@@ -47,7 +47,7 @@ test("trusted package catalog structural validation verified", () => {
 });
 
 test("trusted package catalog duplicate and semver-range validation verified", () => {
-  const duplicate = defineReplayLock({
+  const duplicate = defineStillHolds({
     trustedPackages: [{
       package: "lodash",
       exports: [
@@ -61,7 +61,7 @@ test("trusted package catalog duplicate and semver-range validation verified", (
     (error) => error instanceof TrustedPackageConfigurationError && error.code === "TRUSTED_PACKAGE_ID_DUPLICATE",
   );
 
-  const missingRange = defineReplayLock({
+  const missingRange = defineStillHolds({
     trustedPackages: [{ package: "lodash", exports: [{ export: "get" }] }],
   });
   assert.throws(
@@ -69,7 +69,7 @@ test("trusted package catalog duplicate and semver-range validation verified", (
     (error) => error instanceof TrustedPackageConfigurationError && error.code === "TRUSTED_PACKAGE_VERSION_RANGE_INVALID",
   );
 
-  const invalidRange = defineReplayLock({
+  const invalidRange = defineStillHolds({
     trustedPackages: [{ package: "lodash", exports: [{ export: "get", versions: "not-a-range" }] }],
   });
   assert.throws(
@@ -79,7 +79,7 @@ test("trusted package catalog duplicate and semver-range validation verified", (
 });
 
 test("trusted package catalog accepts unpinned, wildcard, and versioned entries verified", () => {
-  const config = defineReplayLock({
+  const config = defineStillHolds({
     trustedPackages: [{
       package: "lodash",
       exports: [
@@ -127,7 +127,7 @@ test("resolveTrustedPackageVersion npm lockfile parsing verified", () => {
 });
 
 test("isPackageCallTrusted verified", () => {
-  const catalog = validateTrustedPackages(defineReplayLock({
+  const catalog = validateTrustedPackages(defineStillHolds({
     trustedPackages: [{
       package: "lodash",
       exports: [
@@ -173,7 +173,7 @@ test("trusted package catalog fails record closed on malformed configuration ver
       assert.equal(result.status, 2, output(result));
       assert.match(output(result), new RegExp(`TRUSTED_PACKAGE_INVALID TRUSTED_PACKAGE_REGISTRY_FAILED ${detailCode}`));
       assert.equal(await pathExists(path.join(project, "marker.json")), false, "wrapped command must never run when the catalog is invalid");
-      assert.equal((await entriesOrEmpty(path.join(project, ".replaylock", "observations", "pending"))).length, 0);
+      assert.equal((await entriesOrEmpty(path.join(project, ".stillholds", "observations", "pending"))).length, 0);
     } finally {
       await rm(project, { recursive: true, force: true });
     }
@@ -181,10 +181,10 @@ test("trusted package catalog fails record closed on malformed configuration ver
 });
 
 async function makeProject(configBody) {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-package-catalog-validation-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-package-catalog-validation-"));
   await cp(fixtureRoot, project, { recursive: true });
   await mkdir(path.join(project, "node_modules"));
-  await symlink(repositoryRoot, path.join(project, "node_modules", "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(project, "node_modules", "stillholds"), process.platform === "win32" ? "junction" : "dir");
   await writeFile(path.join(project, "test", "calculation.test.ts"), `
 import { writeFileSync } from "node:fs";
 import { calculate } from "../src/calculation.js";
@@ -193,9 +193,9 @@ test("marks that the wrapped command ran", () => {
   expect(calculate(2, 3)).toBe(5);
 });
 `);
-  await writeFile(path.join(project, "replaylock.config.ts"), `
-import { defineReplayLock } from "replaylock";
-export default defineReplayLock({ ${configBody} });
+  await writeFile(path.join(project, "stillholds.config.ts"), `
+import { defineStillHolds } from "stillholds";
+export default defineStillHolds({ ${configBody} });
 `);
   return project;
 }
@@ -206,8 +206,8 @@ function runRecord(project) {
 
 function runCli(project, arguments_, input, timeout = 30_000) {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return spawnSync(process.execPath, [cliPath, ...arguments_], {
     cwd: project, encoding: "utf8", env: environment, input, timeout,
   });

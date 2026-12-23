@@ -30,10 +30,10 @@ const tokenB = "b".repeat(64);
 
 test("observation storage is ignored and private while accepted cases remain source artifacts", async () => {
   const ignored = await readFile(path.join(root, ".gitignore"), "utf8");
-  assert.match(ignored, /^\.replaylock\/observations\/$/m);
-  assert.doesNotMatch(ignored, /^\.replaylock\/cases\/?$/m);
+  assert.match(ignored, /^\.stillholds\/observations\/$/m);
+  assert.doesNotMatch(ignored, /^\.stillholds\/cases\/?$/m);
 
-  const directory = await mkdtemp(path.join(os.tmpdir(), "replaylock-session-permissions-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "stillholds-session-permissions-"));
   try {
     const worker = registerSessionWorker(directory, tokenA, "worker-one");
     worker.writeCompleted({ answer: 42 });
@@ -51,7 +51,7 @@ test("observation storage is ignored and private while accepted cases remain sou
 });
 
 test("workers register, write isolated completed chunks, and close cleanly", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "replaylock-session-workers-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "stillholds-session-workers-"));
   try {
     const first = registerSessionWorker(directory, tokenA, "first");
     const second = registerSessionWorker(directory, tokenA, "second");
@@ -76,7 +76,7 @@ test("workers register, write isolated completed chunks, and close cleanly", asy
 });
 
 test("concurrent sessions stay isolated and pending plus accepted replacements are atomic", async () => {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-session-concurrency-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-session-concurrency-"));
   const firstDirectory = path.join(project, "observations", "sessions", "first");
   const secondDirectory = path.join(project, "observations", "sessions", "second");
   try {
@@ -107,8 +107,8 @@ test("concurrent sessions stay isolated and pending plus accepted replacements a
 });
 
 test("non-closing writers, storage errors, malformed aggregation, and transforms are partial", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "replaylock-session-partial-"));
-  const storageFailure = await mkdtemp(path.join(os.tmpdir(), "replaylock-session-storage-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "stillholds-session-partial-"));
+  const storageFailure = await mkdtemp(path.join(os.tmpdir(), "stillholds-session-storage-"));
   try {
     const writer = registerSessionWorker(directory, tokenA, "open-writer");
     writer.writeCompleted({ safe: true });
@@ -147,7 +147,7 @@ test("non-closing writers, storage errors, malformed aggregation, and transforms
 });
 
 test("complete safe records survive partial sessions while incomplete records contain no values", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "replaylock-session-survival-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "stillholds-session-survival-"));
   try {
     const argumentSentinel = "CAPTURED_ARGUMENT_SENTINEL";
     const completionSentinel = "CAPTURED_COMPLETION_SENTINEL";
@@ -218,18 +218,18 @@ test("partial success exits two and wrapped failure status remains primary with 
 });
 
 test("runtime storage failure preserves behavior, writes a value-free marker, and cannot yield a trusted record", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "replaylock-runtime-storage-failure-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "stillholds-runtime-storage-failure-"));
   const token = "a".repeat(64);
   const secretArgument = "STORAGE_FAILURE_ARGUMENT_SECRET";
   const secretCompletion = "STORAGE_FAILURE_COMPLETION_SECRET";
-  const previousDirectory = process.env.REPLAYLOCK_SESSION_DIR;
-  const previousToken = process.env.REPLAYLOCK_SESSION_TOKEN;
+  const previousDirectory = process.env.STILLHOLDS_SESSION_DIR;
+  const previousToken = process.env.STILLHOLDS_SESSION_TOKEN;
   try {
     // The marker directory remains writable, while worker registration cannot
     // create its storage tree. This forces the runtime's public catch path.
     await writeFile(path.join(directory, "workers"), "blocked\n");
-    process.env.REPLAYLOCK_SESSION_DIR = directory;
-    process.env.REPLAYLOCK_SESSION_TOKEN = token;
+    process.env.STILLHOLDS_SESSION_DIR = directory;
+    process.env.STILLHOLDS_SESSION_TOKEN = token;
     const metadata = {
       locator: { module: "src/direct.ts", exportName: "calculate" },
       sourceGraphDigest: `sha256:${"d".repeat(64)}`,
@@ -263,21 +263,21 @@ test("runtime storage failure preserves behavior, writes a value-free marker, an
     assert.equal(failedMarker.includes(secretArgument), false);
     assert.equal(failedMarker.includes(secretCompletion), false);
   } finally {
-    if (previousDirectory === undefined) delete process.env.REPLAYLOCK_SESSION_DIR;
-    else process.env.REPLAYLOCK_SESSION_DIR = previousDirectory;
-    if (previousToken === undefined) delete process.env.REPLAYLOCK_SESSION_TOKEN;
-    else process.env.REPLAYLOCK_SESSION_TOKEN = previousToken;
+    if (previousDirectory === undefined) delete process.env.STILLHOLDS_SESSION_DIR;
+    else process.env.STILLHOLDS_SESSION_DIR = previousDirectory;
+    if (previousToken === undefined) delete process.env.STILLHOLDS_SESSION_TOKEN;
+    else process.env.STILLHOLDS_SESSION_TOKEN = previousToken;
     await rm(directory, { recursive: true, force: true });
   }
 });
 
 async function makeCliProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-session-cli-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-session-cli-"));
   await writeFile(path.join(project, "package-lock.json"), '{"lockfileVersion":3}\n');
   await mkdir(path.join(project, "src"), { recursive: true });
   await writeFile(
     path.join(project, "src", "capture.ts"),
-    "/** @replaylock capture */\nexport function capture(value: number): number { return value; }\n",
+    "/** @stillholds capture */\nexport function capture(value: number): number { return value; }\n",
   );
   return project;
 }
@@ -287,8 +287,8 @@ function runSyntheticRecord(project, exitStatus, options = {}) {
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { registerSessionWorker } from ${JSON.stringify(sessionModuleUrl)};
-const directory = process.env.REPLAYLOCK_SESSION_DIR;
-const token = process.env.REPLAYLOCK_SESSION_TOKEN;
+const directory = process.env.STILLHOLDS_SESSION_DIR;
+const token = process.env.STILLHOLDS_SESSION_TOKEN;
 mkdirSync(directory, { recursive: true });
 writeFileSync(path.join(directory, "handshake.json"), JSON.stringify({ token }) + "\\n");
 const complete = registerSessionWorker(directory, token, "complete");
@@ -316,7 +316,7 @@ function observation() {
       node: "v22",
       vite: "8",
       vitest: "4",
-      replaylock: "0.1.0",
+      stillholds: "0.1.0",
       platform: process.platform,
       architecture: process.arch,
       timezone: "UTC",
@@ -327,7 +327,7 @@ function observation() {
 
 async function candidateFiles(project) {
   try {
-    return (await readdir(path.join(project, ".replaylock", "observations", "pending"))).filter(
+    return (await readdir(path.join(project, ".stillholds", "observations", "pending"))).filter(
       (name) => name.endsWith(".json"),
     );
   } catch (error) {
@@ -339,7 +339,7 @@ async function candidateFiles(project) {
 // M3 regression: a rename is atomic for visibility only, and a failed write used
 // to leave its scratch file behind next to the artifact it failed to replace.
 test("artifact writes are durable and leave no scratch file behind", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "replaylock-atomic-"));
+  const directory = await mkdtemp(path.join(os.tmpdir(), "stillholds-atomic-"));
   try {
     const target = path.join(directory, "cases", "artifact.json");
     await atomicWrite(target, '{"generation":1}\n');
@@ -380,8 +380,8 @@ async function recursiveFiles(directory) {
 
 function scrubbedEnvironment() {
   const environment = { ...process.env };
-  delete environment.REPLAYLOCK_SESSION_DIR;
-  delete environment.REPLAYLOCK_SESSION_TOKEN;
+  delete environment.STILLHOLDS_SESSION_DIR;
+  delete environment.STILLHOLDS_SESSION_TOKEN;
   return environment;
 }
 

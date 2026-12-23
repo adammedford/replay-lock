@@ -28,10 +28,10 @@ test("record observes one natural call without synthetic invocation", async () =
     assert.deepEqual(durableObservations[0].arguments, [2, 3]);
     assert.deepEqual(durableObservations[0].completion, { kind: "return", value: 5 });
 
-    const [candidateName] = await jsonFiles(path.join(project, ".replaylock", "observations", "pending"));
+    const [candidateName] = await jsonFiles(path.join(project, ".stillholds", "observations", "pending"));
     assert.ok(candidateName, "record should create exactly one candidate");
     const candidate = JSON.parse(
-      await readFile(path.join(project, ".replaylock", "observations", "pending", candidateName), "utf8"),
+      await readFile(path.join(project, ".stillholds", "observations", "pending", candidateName), "utf8"),
     );
     assert.deepEqual(candidate.arguments, {
       kind: "array",
@@ -54,7 +54,7 @@ test("record observes one natural call without synthetic invocation", async () =
 test("one explicit acceptance creates one deterministic case and no generated test", async () => {
   const first = await makeProject();
   const second = await makeProject();
-  const positiveControl = await mkdtemp(path.join(os.tmpdir(), "replaylock-positive-control-"));
+  const positiveControl = await mkdtemp(path.join(os.tmpdir(), "stillholds-positive-control-"));
   try {
     runRecordChecked(first);
     const skipped = runCli(first, ["review"], "s\n");
@@ -63,22 +63,22 @@ test("one explicit acceptance creates one deterministic case and no generated te
     assert.match(output(skipped), /Source graph: sha256:[a-f0-9]{64}/);
     assert.match(output(skipped), /Lockfile: sha256:[a-f0-9]{64}/);
     assert.match(output(skipped), /Runtime:/);
-    assert.equal((await jsonFiles(path.join(first, ".replaylock", "cases"))).length, 0);
-    assert.equal((await jsonFiles(path.join(first, ".replaylock", "observations", "pending"))).length, 1);
+    assert.equal((await jsonFiles(path.join(first, ".stillholds", "cases"))).length, 0);
+    assert.equal((await jsonFiles(path.join(first, ".stillholds", "observations", "pending"))).length, 1);
 
     const accepted = runCli(first, ["review"], "a\n");
     assert.equal(accepted.status, 0, output(accepted));
-    const firstCases = await jsonFiles(path.join(first, ".replaylock", "cases"));
+    const firstCases = await jsonFiles(path.join(first, ".stillholds", "cases"));
     assert.equal(firstCases.length, 1);
-    assert.equal((await jsonFiles(path.join(first, ".replaylock", "observations", "pending"))).length, 0);
+    assert.equal((await jsonFiles(path.join(first, ".stillholds", "observations", "pending"))).length, 0);
 
     runRecordChecked(second);
     const secondAccepted = runCli(second, ["review"], "accept\n");
     assert.equal(secondAccepted.status, 0, output(secondAccepted));
-    const secondCases = await jsonFiles(path.join(second, ".replaylock", "cases"));
+    const secondCases = await jsonFiles(path.join(second, ".stillholds", "cases"));
     assert.deepEqual(secondCases, firstCases);
-    const firstBytes = await readFile(path.join(first, ".replaylock", "cases", firstCases[0]));
-    const secondBytes = await readFile(path.join(second, ".replaylock", "cases", secondCases[0]));
+    const firstBytes = await readFile(path.join(first, ".stillholds", "cases", firstCases[0]));
+    const secondBytes = await readFile(path.join(second, ".stillholds", "cases", secondCases[0]));
     assert.deepEqual(secondBytes, firstBytes, "accepted artifacts must be byte-for-byte deterministic");
 
     const artifact = JSON.parse(firstBytes.toString("utf8"));
@@ -107,7 +107,7 @@ test("one explicit acceptance creates one deterministic case and no generated te
       node: process.version,
       vite: "8.2.2",
       vitest: "4.1.11",
-      replaylock: "0.1.0",
+      stillholds: "0.1.0",
       platform: process.platform,
       architecture: process.arch,
       timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone ?? "unknown",
@@ -121,7 +121,7 @@ test("one explicit acceptance creates one deterministic case and no generated te
     await writeFile(path.join(positiveControl, "generated.case.test.ts"), "// positive control\n");
     assert.equal(await containsGeneratedCaseTest(positiveControl), true, "positive control must prove the detector can fail");
     assert.equal(
-      await containsGeneratedCaseTest(path.join(first, ".replaylock", "cases")),
+      await containsGeneratedCaseTest(path.join(first, ".stillholds", "cases")),
       false,
       "accepted cases must not contain generated source tests",
     );
@@ -141,9 +141,9 @@ test("verify uses fresh Vitest and reports behavior drift without changing the c
     runRecordChecked(project);
     const accepted = runCli(project, ["review"], "a\n");
     assert.equal(accepted.status, 0, output(accepted));
-    const [caseName] = await jsonFiles(path.join(project, ".replaylock", "cases"));
+    const [caseName] = await jsonFiles(path.join(project, ".stillholds", "cases"));
     assert.ok(caseName);
-    const casePath = path.join(project, ".replaylock", "cases", caseName);
+    const casePath = path.join(project, ".stillholds", "cases", caseName);
     const before = await readFile(casePath);
 
     const passing = runCli(project, ["verify"]);
@@ -160,7 +160,7 @@ test("verify uses fresh Vitest and reports behavior drift without changing the c
     assert.match(output(failing), /OUTPUT_MISMATCH/);
     assert.deepEqual(await readFile(casePath), before, "verification must not update the accepted artifact");
     assert.deepEqual(
-      await entriesOrEmpty(path.join(project, ".replaylock", "verify")),
+      await entriesOrEmpty(path.join(project, ".stillholds", "verify")),
       [],
       "the disposable Vitest harness and config must be removed",
     );
@@ -189,11 +189,11 @@ test("the black-box fixture completes record review verify and regression detect
 });
 
 async function makeProject() {
-  const project = await mkdtemp(path.join(os.tmpdir(), "replaylock-core-"));
+  const project = await mkdtemp(path.join(os.tmpdir(), "stillholds-core-"));
   await cp(fixtureRoot, project, { recursive: true });
   const nodeModules = path.join(project, "node_modules");
   await mkdir(nodeModules);
-  await symlink(repositoryRoot, path.join(nodeModules, "replaylock"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(repositoryRoot, path.join(nodeModules, "stillholds"), process.platform === "win32" ? "junction" : "dir");
   return project;
 }
 
@@ -235,7 +235,7 @@ async function jsonFiles(directory) {
 }
 
 async function durableCompletedObservations(project) {
-  const sessionsRoot = path.join(project, ".replaylock", "observations", "sessions");
+  const sessionsRoot = path.join(project, ".stillholds", "observations", "sessions");
   const observations = [];
   for (const session of (await readdir(sessionsRoot)).sort()) {
     const workersDirectory = path.join(sessionsRoot, session, "workers");

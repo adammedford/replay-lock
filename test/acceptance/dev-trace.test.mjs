@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { types } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { defineReplayLock, defineValueAdapter } from "../../dist/index.js";
+import { defineStillHolds, defineValueAdapter } from "../../dist/index.js";
 import {
   configureDevRuntime, devEffect, flushDevRuntime, observeDevCall, replayDevTrace,
   runtimeProfile, withDevContext,
@@ -116,18 +116,18 @@ test("adapters use exact prototypes, never deserialize during capture, and round
   assert.equal(deserialized, before); assert.equal(recorded.observations.length, 1);
 });
 
-test("defineReplayLock frozen adapter registries configure capture and round-trip values", () => {
+test("defineStillHolds frozen adapter registries configure capture and round-trip values", () => {
   class Amount { constructor(value) { this.value = value; } }
   const adapter = defineValueAdapter({
     id: "app/amount", version: 1, type: Amount,
     serialize: value => value.value, deserialize: value => new Amount(value),
   });
-  const configuration = defineReplayLock({ valueAdapters: [adapter] });
+  const configuration = defineStillHolds({ valueAdapters: [adapter] });
   assert.equal(Object.isFrozen(configuration.valueAdapters), true);
   assert.equal(Object.getOwnPropertyDescriptor(configuration.valueAdapters, "length").writable, false);
   assert.equal(Object.getOwnPropertyDescriptor(configuration.valueAdapters, "0").writable, false);
   assert.doesNotThrow(() => validateDevAdapters(configuration.valueAdapters));
-  assert.doesNotThrow(() => validateDevAdapters(defineReplayLock({}).valueAdapters));
+  assert.doesNotThrow(() => validateDevAdapters(defineStillHolds({}).valueAdapters));
   const options = { adapters: configuration.valueAdapters };
   const { observations, blocks } = capture(options);
   const input = new Amount(7);
@@ -384,7 +384,7 @@ test("throw completions replay the recorded value and asynchronous effect reject
 });
 
 test("real file, environment, time, date and random reads replay after the inputs disappear", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "replaylock-trace-"));
+  const directory = mkdtempSync(join(tmpdir(), "stillholds-trace-"));
   const path = join(directory, "input.txt");
   writeFileSync(path, "fixture");
   const { observations } = capture();

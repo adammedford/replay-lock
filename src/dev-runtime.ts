@@ -47,7 +47,7 @@ interface State {
   pending: Set<Capture>;
   waiters: Set<() => void>;
 }
-const realmKey = Symbol.for("replaylock.dev.runtime.v2");
+const realmKey = Symbol.for("stillholds.dev.runtime.v2");
 const realm = globalThis as typeof globalThis & { [realmKey]?: State };
 const state: State = realm[realmKey] ??= {
   configuration: undefined, accepting: false, current: undefined, suspended: 0,
