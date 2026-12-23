@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="StillHolds: You approved this behavior. Does it still hold?">
+<title>StillHolds: You approved this behavior. Does it still hold?</title>
+<rect width="1280" height="640" fill="#0d1117"/>
+<g transform="translate(90 56) scale(1.3125)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<rect x="1" y="1" width="62" height="62" rx="14" fill="#151b23" stroke="#3d444d" stroke-width="2"/>
+<path d="M21 14 H13 V50 H21 M43 14 H51 V50 H43" stroke="#f0f6fc" stroke-width="4"/>
+<path d="M24 26 H40 M24 38 H40" stroke="#58a6ff" stroke-width="5"/></g>
+<text x="196" y="115" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="48" font-weight="600" fill="#f0f6fc">Still<tspan fill="#58a6ff">Holds</tspan></text>
+<text x="90" y="206" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="42" font-weight="700" fill="#f0f6fc" text-anchor="start">You approved this behavior. Does it still hold?</text>
+<g>
+<rect x="90" y="246" width="1100" height="115.64" rx="9.44" fill="#151b23" stroke="#3d444d"/>
+<text x="113.6" y="276.68" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="15.34" font-weight="400" fill="#9198a1" text-anchor="start">src/shipping.ts</text>
+<rect x="91" y="290.84" width="1098" height="29.5" fill="#25171c"/>
+<text x="113.6" y="310.9" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#f85149" text-anchor="start">-</text>
+<text x="137.2" y="310.9" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#f85149" text-anchor="start">return subtotal &gt;= 5000 ? 0 : 799;</text>
+<rect x="91" y="320.34" width="1098" height="29.5" fill="#12261e"/>
+<text x="113.6" y="340.4" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#3fb950" text-anchor="start">+</text>
+<text x="137.2" y="340.4" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#3fb950" text-anchor="start">return subtotal &gt; 5000 ? 0 : 799;</text>
+<rect x="90.0" y="380.52" width="540.56" height="202.95999999999998" rx="9.44" fill="#151b23" stroke="#3fb950" stroke-width="1.77"/>
+<rect x="649.4399999999999" y="380.52" width="540.56" height="202.95999999999998" rx="9.44" fill="#151b23" stroke="#f85149" stroke-width="1.77"/>
+<text x="113.6" y="415.91999999999996" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#9198a1" text-anchor="start">$ vitest run</text>
+<text x="113.6" y="453.67999999999995" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#3fb950" text-anchor="start">Tests  1 passed (1)</text>
+<text x="606.9599999999999" y="415.91999999999996" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#9198a1" text-anchor="end">exit 0</text>
+<text x="113.6" y="555.16" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="17.7" font-weight="600" fill="#f0f6fc" text-anchor="start">The test still passes.</text>
+<text x="673.04" y="415.91999999999996" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#9198a1" text-anchor="start">$ stillholds verify</text>
+<text x="1166.4" y="415.91999999999996" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#9198a1" text-anchor="end">exit 1</text>
+<text x="673.04" y="453.67999999999995" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="700" fill="#f85149" text-anchor="start">OUTPUT_MISMATCH</text>
+<text x="673.04" y="479.64" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#f0f6fc" text-anchor="start">src/shipping.ts#shippingFor</text>
+<text x="673.04" y="505.59999999999997" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="16.52" font-weight="400" fill="#f0f6fc" text-anchor="start">expected 0; received 799</text>
+<text x="673.04" y="555.16" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="17.7" font-weight="600" fill="#f0f6fc" text-anchor="start">The behavior you approved changed.</text>
+</g>
+</svg>

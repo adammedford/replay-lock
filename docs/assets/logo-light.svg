@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="350" height="88" viewBox="0 0 350 88" role="img" aria-label="StillHolds">
+<title>StillHolds</title>
+<g transform="translate(8 8) scale(1.125)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<rect x="1" y="1" width="62" height="62" rx="14" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="2"/>
+<path d="M21 14 H13 V50 H21 M43 14 H51 V50 H43" stroke="#1f2328" stroke-width="4"/>
+<path d="M24 26 H40 M24 38 H40" stroke="#0969da" stroke-width="5"/></g>
+<text x="100" y="57" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace" font-size="40" font-weight="600" fill="#1f2328">Still<tspan fill="#0969da">Holds</tspan></text>
+</svg>
