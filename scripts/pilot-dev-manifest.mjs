@@ -193,7 +193,7 @@ function validateExternals(pilot, pin) {
   assert.equal(pilot.counts.passThrough, pilot.externals.cases.filter(entry => entry.passThrough).length, "pass-through count disagrees with cases");
   if (pilot.status === "passed" && pin.external) assert.ok(pilot.externals.cases.some(entry => entry.pending), "no accepted case was recorded during a navigation");
   for (const entry of pilot.mutation?.callables ?? []) for (const mutant of entry.mutants) {
-    if (mutant.kind === "argument") assert.ok(!mutant.detected || mutant.codes.includes("TRACE_MISMATCH"), "a changed declared-call argument must fail as a trace mismatch");
+    if (mutant.kind === "argument") assert.ok(!mutant.detected || mutant.codes.some(code => code.endsWith("TRACE_MISMATCH")), "a changed declared-call argument must fail as a trace mismatch");
   }
 }
 

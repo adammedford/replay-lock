@@ -48,6 +48,16 @@ test('committed Epic mutation evidence measures every accepted callable against 
   ]);
   assert.equal(epic.mutation.callables.reduce((sum,entry)=>sum+entry.cases,0),epic.counts.accepted,'every accepted case belongs to a measured callable');
 });
+test('committed Epic declared-call evidence protects useIsPending during a form navigation',async()=>{
+  const evidence=validatePilotReport(await report('epic-external-2026-12-23'),{requireBoth:false});
+  const [epic]=evidence.pilots,name='app/utils/misc.tsx#useIsPending';
+  assert.equal(evidence.schemaVersion,3);assert.equal(epic.status,'passed');assert.equal(epic.humanReviewMs,null);
+  assert.deepEqual(epic.externals.cases.map(entry=>[entry.callable,entry.environment,entry.pending,entry.completion.value.value]),[[name,'node',false,false],[name,'node',false,false],[name,'browser',true,true],[name,'browser',false,false]]);
+  assert.equal(epic.counts.passThrough,0);
+  const {mutants}=epic.mutation.callables.find(entry=>entry.callable===name);
+  assert.deepEqual(mutants.filter(mutant=>mutant.kind==='argument').map(mutant=>mutant.codes),[['EFFECT_TRACE_MISMATCH'],['EFFECT_TRACE_MISMATCH']]);
+  assert.deepEqual(mutants.find(mutant=>mutant.line===159&&mutant.kind==='comparison').codes,['OUTPUT_MISMATCH']);
+});
 test('schema 2 evidence records per-callable mutation results and rejects claims its commands do not support',async()=>{
   const v1=await report('baseline');
   assert.equal(validatePilotReport(v1).schemaVersion,1);
@@ -138,7 +148,7 @@ test('schema 3 evidence requires an accepted case recorded during a navigation',
   report.schemaVersion=3;pilot.workflows=workflowsFor(pin,3).map(id=>({id,status:'passed',assertion:'synthetic'}));
   pilot.commands.push(command(90,1));pilot.stages.mutation={status:'passed',commandId:90};
   const callable='app/utils/misc.tsx#useIsPending';
-  pilot.mutation={limit:12,callables:[{callable,cases:4,generated:1,applied:1,detected:1,mutants:[{kind:'argument',line:1,column:1,before:'useFormAction()',after:"useFormAction('_mutant')",commandId:90,detected:true,codes:['TRACE_MISMATCH','EFFECT_TRACE_MISMATCH']}]}]};
+  pilot.mutation={limit:12,callables:[{callable,cases:4,generated:1,applied:1,detected:1,mutants:[{kind:'argument',line:1,column:1,before:'useFormAction()',after:"useFormAction('_mutant')",commandId:90,detected:true,codes:['EFFECT_TRACE_MISMATCH']}]}]};
   Object.assign(pilot.counts,{mutantsApplied:1,mutantsDetected:1,passThrough:0});
   pilot.externals={declared:[...pin.external],cases:[{callable,caseId:'a',environment:'browser',operations:['external:react-router#useNavigation'],pending:true,passThrough:false}]};
   assert.equal(validatePilotReport(report,{requireBoth:false}).schemaVersion,3);

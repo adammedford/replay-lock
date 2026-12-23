@@ -293,18 +293,29 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     if (!found) return undefined;
     return found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
   };
+  // Few identifiers are written. Collecting them once per file keeps this check
+  // from walking the whole file, and resolving its names, for every variable.
+  const writtenIdentifiers = new Map<ts.SourceFile, ts.Identifier[]>();
+  const writesIn = (source: ts.SourceFile): ts.Identifier[] => {
+    let written = writtenIdentifiers.get(source);
+    if (!written) {
+      const found: ts.Identifier[] = written = [];
+      const collect = (node: ts.Node): void => {
+        if (ts.isIdentifier(node) && writtenExpression(expressionSite(node))) found.push(node);
+        ts.forEachChild(node, collect);
+      };
+      collect(source);
+      writtenIdentifiers.set(source, written);
+    }
+    return written;
+  };
   const stableVariables = new Map<ts.VariableDeclaration, boolean>();
   const stableVariable = (declaration: ts.VariableDeclaration): boolean => {
     if (constantDeclaration(declaration)) return true;
     if (stableVariables.has(declaration)) return stableVariables.get(declaration)!;
     const binding = symbol(declaration.name);
-    let stable = !!binding && ts.isIdentifier(declaration.name);
-    const inspect = (node: ts.Node): void => {
-      // Few identifiers are written, and resolving every one dominated analysis of large files.
-      if (ts.isIdentifier(node) && node !== declaration.name && writtenExpression(expressionSite(node)) && symbol(node) === binding) stable = false;
-      ts.forEachChild(node, inspect);
-    };
-    inspect(declaration.getSourceFile());
+    const stable = !!binding && ts.isIdentifier(declaration.name)
+      && !writesIn(declaration.getSourceFile()).some((node) => node !== declaration.name && symbol(node) === binding);
     stableVariables.set(declaration, stable);
     return stable;
   };
