@@ -429,7 +429,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
       return base && key !== undefined ? `${base}.${key}` : undefined;
     }
     if (!ts.isIdentifier(node)) return undefined;
-    const own = checker.getSymbolAtLocation(node);
+    const own = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
     const declaration = own?.declarations?.[0];
     if (!declaration) return ["globalThis", "window", "self"].includes(node.text) ? "$global" : node.text;
     if (ts.isImportSpecifier(declaration) || ts.isNamespaceImport(declaration) || ts.isImportClause(declaration)) {
@@ -585,17 +585,31 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     const call = externalCall(node) ? undefined : boundCall(node, trustedBindings);
     return call && !call.members.length ? call.declaration : undefined;
   };
-  /** Whether installed code behind a trusted export imports a declared external, which replay would run for real. */
-  const reachesExternal = (from: string, declaration: string): boolean => {
-    const start = resolve(from, parseDevExternal(declaration).specifier);
-    const seen = new Set<string>(start ? [start] : []);
+  /**
+   * Whether the code behind a trusted export can reach a declared external,
+   * which replay would run for real. Packages are not analyzed here, so every
+   * import form counts, `require` included.
+   */
+  const packageReachesExternal = (start: string): boolean => {
+    const seen = new Set<string>([start]);
     for (const file of seen) {
-      const module = modules.get(file);
-      if (!module) continue;
-      if (externalBindings.has(module.sourceFile)) return true;
-      for (const dependency of module.dependencies) seen.add(dependency);
+      if (!/\.[cm]?[jt]sx?$/.test(file) || !isFile(file)) continue;
+      const text = modules.get(file)?.sourceFile.text ?? read(file);
+      if (!modules.has(file)) metadata.set(file, text);
+      for (const { fileName: specifier } of ts.preProcessFile(text, true, true).importedFiles) {
+        if (externals(file, specifier).size) return true;
+        const dependency = resolve(file, specifier);
+        if (dependency) seen.add(dependency);
+      }
     }
     return false;
+  };
+  const reaching = new Map<string, boolean>();
+  const reachesExternal = (from: string, declaration: string): boolean => {
+    const start = declarations.length ? resolve(from, parseDevExternal(declaration).specifier) : undefined;
+    if (!start) return false;
+    if (!reaching.has(start)) reaching.set(start, packageReachesExternal(start));
+    return reaching.get(start)!;
   };
   /**
    * A locale-dependent method called on a value that may be a `Date`. Types are
@@ -1202,7 +1216,9 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
       if (child.kind === ts.SyntaxKind.ThisKeyword || child.kind === ts.SyntaxKind.SuperKeyword || (ts.isMetaProperty(child) && child.keywordToken === ts.SyntaxKind.NewKeyword)) problems.at("RECEIVER_DEPENDENCE", child);
       if (ts.isIdentifier(child) && referenceIdentifier(child)) {
         const binding = symbol(child);
-        const declaration = binding?.valueDeclaration ?? binding?.declarations?.[0] ?? checker.getSymbolAtLocation(child)?.declarations?.[0];
+        const declaration = binding?.valueDeclaration ?? binding?.declarations?.[0]
+          // At a shorthand property this would be the property, not the name it reads.
+          ?? (ts.isShorthandPropertyAssignment(child.parent) && child.parent.name === child ? undefined : checker.getSymbolAtLocation(child)?.declarations?.[0]);
         if (declaration && !descendantOf(declaration, node) && bySymbol.get(binding!) !== candidate) {
           const owner = enclosingFunction(declaration);
           if (owner) problems.at("CLOSURE_CAPTURE", child);
@@ -1261,6 +1277,11 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
         candidate.trusted.set(child, trust);
         const target = resolveFunction(child.expression, new Set(), true);
         if (target) { calls.set(child, target); reachableFunctions.add(target); }
+        // Trust does not cover how the binding was initialized.
+        let binding = unwrap(child.expression);
+        while (ts.isPropertyAccessExpression(binding) || ts.isElementAccessExpression(binding)) binding = unwrap(binding.expression);
+        const initialized = ts.isIdentifier(binding) ? referenceTarget(binding) : undefined;
+        if (initialized && !references.has(initialized)) references.set(initialized, child);
         // Unanalyzed code may call methods of the values it is given.
         if (child.arguments.length) candidate.implicitBuiltins = true;
         for (const argument of child.arguments) inspect(argument);

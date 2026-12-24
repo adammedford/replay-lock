@@ -71,7 +71,7 @@ const responseGetters = new Map((["status", "statusText", "headers", "body", "bo
   .map((key) => [key, NativeResponse && Object.getOwnPropertyDescriptor(NativeResponse.prototype, key)?.get] as const));
 const cloneResponse = NativeResponse?.prototype.clone;
 const headerEntries = (globalThis as { Headers?: typeof Headers }).Headers?.prototype.entries;
-const RESPONSE_BODY_MS = 250;
+const RESPONSE_BODY_MS = 250, RESPONSE_BODY_CHUNKS = 16;
 const nullBodyStatuses = new Set([101, 204, 205, 304]);
 type DevResponse = Extract<DevValue, { kind: "response" }>;
 
@@ -134,7 +134,7 @@ async function readBody(stream: ReadableStream<Uint8Array>): Promise<string> {
       if (done) break;
       if (!(value instanceof Uint8Array)) fail();
       size += value.byteLength; chunks.push(value);
-      if (size > DEV_VALUE_LIMITS.bytes || chunks.length > DEV_VALUE_LIMITS.nodes) fail("OVERSIZED_OBSERVATION");
+      if (size > DEV_VALUE_LIMITS.bytes || chunks.length > RESPONSE_BODY_CHUNKS) fail("OVERSIZED_OBSERVATION");
     }
     const bytes = new Uint8Array(size);
     let offset = 0;
@@ -156,6 +156,9 @@ export function encodeDevCompletion(value: unknown, options: DevCodecOptions = {
     const head = responseHead(value, options);
     if (!head) return encode(value, options);
     if (responseGetters.get("body")!.call(value) === null) return sealResponse(head, null);
+    // Bodies made from data are byte streams. Reading any other stream would run
+    // the application's own source early, or more often than the application does.
+    try { (responseGetters.get("body")!.call(value) as ReadableStream).getReader({ mode: "byob" }).releaseLock(); } catch { fail(); }
     const body = responseGetters.get("body")!.call(cloneResponse!.call(value as Response)) as ReadableStream<Uint8Array>;
     return readBody(body).then((text) => coded(() => sealResponse(head, text)));
   });

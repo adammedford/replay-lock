@@ -264,6 +264,68 @@ export async function target(items) {
   await verify(root, source, 0);
 });
 
+test('trust is refused when the package can reach a declared external by any import form', async t => {
+  const root = await fixture(t, files);
+  const uses = 'export function ensure(x) { return db.user.findFirst(x); }';
+  await put(root, 'src/target.js', loader);
+  for (const [name, entry, client] of [
+    ['re-export', `import { db } from './client.js'; ${uses}`, `export { db } from 'db';`],
+    ['star re-export', `import { db } from './client.js'; ${uses}`, `export * from 'db';`],
+    ['require', `const { db } = require('./client.js'); exports.ensure = (x) => db.user.findFirst(x);`, `module.exports = require('db');`],
+    ['dynamic import', `export async function ensure(x) { const { db } = await import('db'); return db.user.findFirst(x); }`, ''],
+  ]) {
+    await put(root, 'node_modules/ensure/package.json', JSON.stringify({ name: 'ensure', version: '1.2.0', type: name === 'require' ? 'commonjs' : 'module', exports: './index.js' }));
+    await put(root, 'node_modules/ensure/index.js', entry);
+    await put(root, 'node_modules/ensure/client.js', client);
+    const result = transform(root, loader);
+    assert.ok(result.diagnostics.some(item => item.locator?.namePath[0] === 'target' && item.code === 'UNINSTRUMENTED_EFFECT'), name);
+  }
+});
+
+test('an effect in the initializer of a trusted export still counts', async t => {
+  const root = await fixture(t, files);
+  await put(root, 'node_modules/ensure/index.js', `const make = (n) => (x) => x + (n > 0 ? 1 : 0);\nexport const shared = make(Date.now());`);
+  for (const [source, name] of [[`import { shared } from 'ensure';`, 'shared'], [`import * as all from 'ensure';`, 'all.shared']]) {
+    const target = `${source}\nexport function target(x) { return ${name}(x); }`;
+    await put(root, 'src/target.js', target);
+    assert.equal(refusal(transform(root, target)), 'EFFECTFUL_INITIALIZATION', name);
+  }
+});
+
+test('shorthand properties do not hide undeclared names', async t => {
+  const root = await fixture(t, files);
+  for (const [name, code] of [['arguments', 'UNSUPPORTED_CALLABLE'], ['process', 'AMBIENT_STATE'], ['FLAG', 'UNKNOWN_REFERENCE']]) {
+    const source = `export function target({ a }) { const all = { ${name} }; return all.${name} ? a : 0; }`;
+    await put(root, 'src/target.js', source);
+    assert.ok(transform(root, source).diagnostics.some(item => item.code === code), name);
+  }
+});
+
+test('recording never reads a stream the application made', async () => {
+  let pulls = 0;
+  await assert.rejects(async () => encodeDevCompletion(new Response(new ReadableStream({ pull(controller) { pulls++; controller.enqueue(new Uint8Array(1)); } }))), /UNSUPPORTED_VALUE/);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(pulls <= 1, `${pulls} chunks were pulled`);
+});
+
+test('promise-like and native results running in parallel replay in their recorded order', { timeout: 60000 }, async t => {
+  const root = await fixture(t, files);
+  await put(root, 'node_modules/db/index.js', `const now = (value) => ({ then(resolve) { resolve(value); } });
+    const later = (value) => ({ then(resolve) { setTimeout(() => resolve(value), 5); } });
+    export const db = { now, later, native: (value) => Promise.resolve(value) };`);
+  for (const first of ['now', 'later']) {
+    const source = `import { db } from 'db';
+async function one(x) { const a = await db.${first}(x); const b = await db.${first}(a + 1); return a + b; }
+async function two(x) { const a = await db.native(x); const b = await db.native(a + 2); return a + b; }
+export async function target(x) { return await Promise.all([one(x), two(x)]); }`;
+    const { observation, blocks } = await record(root, source, [first === 'now' ? 1 : 2]);
+    assert.equal(blocks, '[]');
+    await rm(path.join(root, '.replaylock'), { recursive: true, force: true });
+    await saved(root, observation);
+    await verify(root, source, 0);
+  }
+});
+
 test('eligibility is unchanged when nothing is trusted', async t => {
   const root = await fixture(t, { ...files, 'src/target.js': 'export function target(a) { return a + 1; }' });
   assert.equal(Object.hasOwn(resolveDevOptions({}), 'trustedPackages'), false);

@@ -499,18 +499,23 @@ function settlementValue(frame: Replay, event: TraceEvent & { kind: "return" | "
 }
 function pump(frame: Replay): void {
   if (frame.mismatch || frame.closed) return;
+  // While recording, code awaiting a native promise continues right after its
+  // settlement, but code awaiting a thenable continues a microtask later.
+  const later: (() => void)[] = [];
   while (frame.cursor < frame.trace.length) {
     const event = frame.trace[frame.cursor]!;
-    if (event.kind === "call") return;
+    if (event.kind === "call") break;
     const pending = frame.pending.get(event.id);
-    if (!pending) return;
+    if (!pending) break;
     frame.cursor++;
     frame.pending.delete(event.id);
     try {
       const value = settlementValue(frame, event, pending.operation);
-      if (event.kind === "throw") pending.reject(value); else pending.resolve(value);
+      const settle = (): void => { if (event.kind === "throw") pending.reject(value); else pending.resolve(value); };
+      if (event.settled === "lazy") later.push(settle); else settle();
     } catch { pending.reject(latch(frame)); }
   }
+  for (const settle of later) settle();
 }
 function replayEffect(frame: Replay, operation: string, args: readonly unknown[], asynchronous: boolean): unknown {
   if (frame.mismatch || frame.closed || !supported(operation)) throw latch(frame);
@@ -543,7 +548,9 @@ function replayEffect(frame: Replay, operation: string, args: readonly unknown[]
     if (settled === "lazy") return Object.freeze({ __proto__: null, then: (resolve: (value: unknown) => void, reject: (error: unknown) => void): void => {
       if (frame.mismatch || frame.closed) { reject(latch(frame)); return; }
       frame.pending.set(call.id, { operation, resolve, reject });
-      queueMicrotask(() => pump(frame));
+      // The original may settle inside this call. Waiting a microtask would let
+      // parallel work overtake it; the trace still decides whether it is next.
+      pump(frame);
     } });
     asynchronous = settled === true;
   }
