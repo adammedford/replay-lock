@@ -20,7 +20,7 @@ No callable was lost. The five gained are this route's `loader` and `meta`, the 
 
 ## Result
 
-The session recorded 69 observations and 30 candidates. The scripted reviewer accepted 19, and all 19 replayed and survived a comment-only edit. The SQLite file was deleted before replay and never recreated, and `db.server.ts` was replaced by a module that throws, so neither was used.
+The session recorded 69 observations and 30 candidates. The scripted reviewer accepted 19, and all 19 replayed and survived a comment-only edit. The SQLite file was deleted before replay and was still absent after the loader edits, and `db.server.ts` was replaced by a module that throws, so neither was used.
 
 | Loader case | Recorded inputs | Completion |
 |---|---|---|
@@ -42,6 +42,7 @@ The first complete recording broke the application: the missing profile answered
 
 ## Limits
 
+- The notes layout's loader is eligible and was visited, but has no case. One of Kody's seeded notes is titled "Basic Koala Facts", which the privacy check reads as a `Basic` credential (`SENSITIVE_VALUE`). The report does not keep block codes; this was confirmed by encoding the seeded titles directly.
 - Case files contain the database row. Names, email addresses, and other personal data are not detected; use synthetic data.
 - Rejected queries are recorded only for built-in error types. Prisma's own error classes need a Value Adapter.
 - Browser latency was not measured again after the rewritten call shape changed.
