@@ -58,6 +58,14 @@ test('committed Epic declared-call evidence protects useIsPending during a form 
   assert.deepEqual(mutants.filter(mutant=>mutant.kind==='argument').map(mutant=>mutant.codes),[['EFFECT_TRACE_MISMATCH'],['EFFECT_TRACE_MISMATCH']]);
   assert.deepEqual(mutants.find(mutant=>mutant.line===159&&mutant.kind==='comparison').codes,['OUTPUT_MISMATCH']);
 });
+test('committed Epic loader evidence replays both cases without the database and detects every pinned edit',async()=>{
+  const evidence=validatePilotReport(await report('epic-loader-2026-12-23'),{requireBoth:false}),[epic]=evidence.pilots;
+  assert.equal(evidence.schemaVersion,4);assert.equal(epic.status,'passed');assert.equal(epic.humanReviewMs,null);
+  assert.deepEqual([epic.counts.eligibleNode,epic.counts.eligibleBrowser,epic.counts.accepted,epic.counts.replayed],[26,26,19,19]);
+  assert.deepEqual(epic.loader.cases.map(({kind,status,localeRead})=>[kind,status,localeRead]).sort(),[['return',undefined,true],['throw',404,false]]);
+  assert.deepEqual(epic.loader.edits.map(entry=>entry.codes),[['EFFECT_TRACE_MISMATCH'],['OUTPUT_MISMATCH'],['OUTPUT_MISMATCH'],[]]);
+  const loader=epic.mutation.callables.find(entry=>entry.callable===epic.loader.callable);assert.deepEqual([loader.detected,loader.applied],[3,3]);
+});
 test('schema 2 evidence records per-callable mutation results and rejects claims its commands do not support',async()=>{
   const v1=await report('baseline');
   assert.equal(validatePilotReport(v1).schemaVersion,1);
