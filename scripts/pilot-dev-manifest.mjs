@@ -6,7 +6,7 @@ export const BASELINE_SHA256 = "54ef6aa5b986788844f9c6377a4fdd0b48bdccb193760053
 export const PILOTS = Object.freeze([
   Object.freeze({ id: "homer", repository: "https://github.com/bastienwirtz/homer.git", revision: "daa017dfe1ea8d0875697aede091319b6134bb4b", realm: "browser", manager: "pnpm", managerVersion: "11.9.0", lockfile: "pnpm-lock.yaml", config: "vite.config.js", workflows: ["bundled-dashboard", "service-filter", "local-dummy-service"] }),
   Object.freeze({ id: "epic-stack", repository: "https://github.com/epicweb-dev/epic-stack.git", revision: "8473afd804b66dba6a23f317908dc35d1535e90d", realm: "node", manager: "npm", managerVersion: "11.5.2", lockfile: "package-lock.json", config: "vite.config.ts", workflows: ["seeded-user-search", "missing-user-search", "profile-navigation", "notes-navigation", "pending-user-search", "missing-user-profile"],
-    external: ["react-router#useFormAction", "react-router#useNavigation", "#app/utils/db.server.ts#prisma", "@sentry/react-router#captureException"],
+    external: ["react-router#useFormAction", "react-router#useNavigation"], loaderExternal: ["#app/utils/db.server.ts#prisma", "@sentry/react-router#captureException"],
     trusted: [{ package: "@epic-web/invariant", exports: [{ export: "invariantResponse", versions: "^1.0.0" }] }],
     loader: "app/routes/users/$username/index.tsx#loader", database: "prisma/data.db", databaseModule: "app/utils/db.server.ts" }),
 ]);
@@ -20,14 +20,13 @@ export const COUNT_KEYS = ["eligibleNode", "eligibleBrowser", "excludedNode", "e
  * replaced by one that throws, and the loader's cases are verified against pinned edits.
  */
 export const PILOT_SCHEMA_VERSION = 4;
-const SCHEMA_3_EXTERNALS = 2;
 export const MUTANT_LIMIT = 12;
 export const MUTANT_KINDS = ["comparison", "logical", "branch", "string", "number", "argument"];
 export const MISMATCH_CODES = ["OUTPUT_MISMATCH", "TRACE_MISMATCH", "EFFECT_TRACE_MISMATCH"];
 export const stagesFor = (schemaVersion, pin) => [...STAGES, ...(schemaVersion >= 4 && pin?.loader ? ["loaderEdits"] : []), ...(schemaVersion >= 2 ? ["mutation"] : [])];
 export const countKeysFor = schemaVersion => [...COUNT_KEYS, ...(schemaVersion >= 2 ? ["mutantsApplied", "mutantsDetected"] : []), ...(schemaVersion >= 3 ? ["passThrough"] : [])];
 export const workflowsFor = (pin, schemaVersion) => pin.workflows.filter(id => (schemaVersion >= 3 || id !== "pending-user-search") && (schemaVersion >= 4 || id !== "missing-user-profile"));
-export const externalsFor = (pin, schemaVersion) => schemaVersion >= 4 ? pin.external ?? [] : (pin.external ?? []).slice(0, SCHEMA_3_EXTERNALS);
+export const externalsFor = (pin, schemaVersion) => [...(pin.external ?? []), ...(schemaVersion >= 4 ? pin.loaderExternal ?? [] : [])];
 export const sha256 = value => createHash("sha256").update(value).digest("hex");
 
 /** Read the public CLI output, checking its summary against actual finding rows. */
@@ -218,6 +217,7 @@ function validateLoader(pilot, pin, commands) {
   assert.deepEqual(pilot.loader.cases.map(entry => entry.kind).sort(), ["return", "throw"], "loader needs one returned and one thrown case");
   assert.equal(pilot.loader.cases.find(entry => entry.kind === "throw").status, 404, "the missing user must be a 404 Response");
   for (const entry of pilot.loader.cases) assert.ok(pilot.externals.cases.some(item => item.caseId === entry.caseId && item.callable === pin.loader && item.environment === "node"), "loader case was not accepted");
+  assert.equal(pilot.loader.cases.find(entry => entry.kind === "return").localeRead, true, "the joined date must be a recorded locale read");
   assert.equal(pilot.loader.databaseAbsent, true, "the database file existed during replay");
   assert.equal(pilot.loader.databaseModuleReplaced, true, "the database module could have loaded");
   assert.deepEqual(pilot.loader.edits.map(entry => entry.id), LOADER_EDITS.map(entry => entry.id), "every pinned edit must run");

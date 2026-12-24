@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import ts from 'typescript';
 import {seedReturnRegression,attachEpicMiddlewareHost,generateLogicMutants,editEpicLoader,LOADER_EDITS} from './pilot-dev-edit.mjs';
-import { PILOTS, PILOT_SCHEMA_VERSION, MUTANT_LIMIT, MISMATCH_CODES, stagesFor, countKeysFor, sha256, parseScan, validatePilotReport } from './pilot-dev-manifest.mjs';
+import { PILOTS, PILOT_SCHEMA_VERSION, MUTANT_LIMIT, MISMATCH_CODES, externalsFor, stagesFor, countKeysFor, sha256, parseScan, validatePilotReport } from './pilot-dev-manifest.mjs';
 const REVIEW_LIMIT=2;
 const callableOf=artifact=>`${artifact.locator.module}#${artifact.locator.namePath.join('.')}`;
 const RUN_COUNT_KEYS=countKeysFor(PILOT_SCHEMA_VERSION);
@@ -85,6 +85,7 @@ async function probeRecord(request){
 async function runPilot(pin,settings){
   const startedAt=new Date().toISOString(),start=performance.now(),temporary=await realpath(await mkdtemp(path.join(tmpdir(),`replaylock-${pin.id}-`))),root=path.join(temporary,'app'),consumer=path.join(temporary,'consumer');
   const result={id:pin.id,repository:pin.repository,revision:pin.revision,realm:pin.realm,status:'blocked',startedAt,finishedAt:startedAt,durationMs:0,data:'synthetic-local',humanReviewMs:null,reviewMode:'scripted-synthetic-only',packageManager:{name:pin.manager,version:pin.managerVersion},source:{},stages:Object.fromEntries(stagesFor(PILOT_SCHEMA_VERSION,pin).map(s=>[s,{status:'not-run',commandId:null}])),counts:Object.fromEntries(RUN_COUNT_KEYS.map(k=>[k,null])),commands:[],workflows:[],blocker:null,offline:false,regressionCodes:[],mutation:null,externals:null,loader:null};
+  const declared=externalsFor(pin,PILOT_SCHEMA_VERSION);
   let stage='checkout';
   // Every command's evidence is kept without its output; the current stage points at the latest one.
   const observe=async(argv,cwd=root,timeout=300000,input='',env={})=>{const evidence=await execute(argv,cwd,timeout,input,env);const {output,...record}=evidence;record.id=result.commands.length;result.commands.push(record);result.stages[stage]={status:'failed',commandId:record.id};return {...evidence,record};};
@@ -116,7 +117,7 @@ async function runPilot(pin,settings){
     // Preserve config-relative paths and all application dependency declarations.
     const original=pin.config.replace('.config.','.pilot-original.config.');await writeFile(path.join(root,original),await readFile(path.join(root,pin.config)));
     await writeFile(path.join(root,pin.config),`import base from './${original}';import {replaylock} from 'replaylock/vite';export default async env=>{const config=typeof base==='function'?await base(env):await base;return {...config,plugins:[...(config.plugins??[]),replaylock({dev:true})],server:{...config.server,host:'127.0.0.1',fs:{allow:[${JSON.stringify(root)},${JSON.stringify(consumer)}]}}};};`);
-    if(pin.external)await writeFile(path.join(root,'replaylock.config.mjs'),`export default ${JSON.stringify({effects:{external:pin.external},...(pin.trusted?{trustedPackages:pin.trusted}:{})})};\n`,{flag:'wx'});
+    if(declared.length)await writeFile(path.join(root,'replaylock.config.mjs'),`export default ${JSON.stringify({effects:{external:declared},...(pin.trusted?{trustedPackages:pin.trusted}:{})})};\n`,{flag:'wx'});
     const cli=path.join(installed,'dist/cli.js');stage='scan';const scan=await run([process.execPath,cli,'scan','--dev'],root,120000);result.scanOutput=scan.output;const counts=parseScan(scan.output);
     for(const [realm,suffix]of [['node','Node'],['browser','Browser']]){result.counts[`eligible${suffix}`]=counts[realm].eligible;result.counts[`excluded${suffix}`]=counts[realm].excluded;}
     stage='record';const captureOutput=path.join(temporary,'capture.json');const request=path.join(temporary,'capture-request.json');await writeFile(request,JSON.stringify({root,cli,id:pin.id,output:captureOutput}));
@@ -137,7 +138,7 @@ async function runPilot(pin,settings){
     // Mid-navigation: a declared hook returned a form navigation that was not idle. A link navigation has no form data.
     const field=(event,name)=>event.kind==='return'&&event.value.kind==='record'?event.value.entries.find(entry=>entry.key===name)?.value:undefined;
     const pending=event=>['loading','submitting'].includes(field(event,'state')?.value)&&field(event,'formData')?.kind==='formData';
-    result.externals={declared:pin.external??[],cases:accepted.filter(artifact=>devCaseExternals(artifact).length).map(artifact=>({callable:callableOf(artifact),caseId:artifact.caseId,environment:artifact.environment,operations:artifact.trace.flatMap(externalOperation),pending:artifact.trace.some(pending),completion:artifact.completion,passThrough:devPassThrough(artifact)!==undefined}))};
+    result.externals={declared,cases:accepted.filter(artifact=>devCaseExternals(artifact).length).map(artifact=>({callable:callableOf(artifact),caseId:artifact.caseId,environment:artifact.environment,operations:artifact.trace.flatMap(externalOperation),pending:artifact.trace.some(pending),completion:artifact.completion,passThrough:devPassThrough(artifact)!==undefined}))};
     result.counts.passThrough=result.externals.cases.filter(entry=>entry.passThrough).length;
     // Native network during replay fails explicitly, while loopback serves Vitest.
     const guard=path.join(temporary,'offline.mjs');await writeFile(guard,`import http from 'node:http';import https from 'node:https';import net from 'node:net';const fail=()=>{throw Error('PILOT_OFFLINE_NETWORK')};globalThis.fetch=fail;https.request=fail;https.get=fail;const connect=net.Socket.prototype.connect;net.Socket.prototype.connect=function(...args){const first=args[0];const host=typeof first==='object'?first.host:typeof args[1]==='string'?args[1]:undefined;if(host&&!['localhost','127.0.0.1','::1'].includes(host))fail();return connect.apply(this,args);};`);
@@ -167,16 +168,20 @@ async function runPilot(pin,settings){
       await rm(caseDirectory,{recursive:true,force:true});await mkdir(caseDirectory);
       for(const artifact of cases)if(callableOf(artifact)===callable)await copyFile(path.join(allCases,`${artifact.caseId}.json`),path.join(caseDirectory,`${artifact.caseId}.json`));
     };
+    // Verifies one edit of otherwise pristine source: the evidence and the mismatch codes it printed.
+    const verifyEdit=async(file,pristine,edited)=>{
+      await writeFile(file,edited);
+      let evidence;
+      try{evidence=await observe([process.execPath,cli,'verify'],root,300000,'',replayEnv);}finally{await writeFile(file,pristine);}
+      return {evidence,codes:MISMATCH_CODES.filter(code=>new RegExp(`(?<![A-Z_])${code}`).test(evidence.output))};
+    };
     if(pin.loader){
       stage='loaderEdits';await keepOnly(pin.loader);
       const file=path.join(root,pin.loader.split('#')[0]),pristine=await readFile(file,'utf8');
-      const loaderCases=cases.filter(artifact=>callableOf(artifact)===pin.loader&&artifact.environment==='node').map(({caseId,completion})=>({caseId,kind:completion.kind,...(completion.value.kind==='response'?{status:completion.value.status}:{})}));
+      const loaderCases=cases.filter(artifact=>callableOf(artifact)===pin.loader&&artifact.environment==='node').map(({caseId,completion,trace})=>({caseId,kind:completion.kind,localeRead:trace.some(event=>event.operation==='toLocaleDateString'),...(completion.value.kind==='response'?{status:completion.value.status}:{})}));
       const edits=[];
       for(const edit of LOADER_EDITS){
-        await writeFile(file,editEpicLoader(pristine,edit));
-        let evidence;
-        try{evidence=await observe([process.execPath,cli,'verify'],root,300000,'',replayEnv);}finally{await writeFile(file,pristine);}
-        const codes=MISMATCH_CODES.filter(code=>new RegExp(`(?<![A-Z_])${code}`).test(evidence.output));
+        const {evidence,codes}=await verifyEdit(file,pristine,editEpicLoader(pristine,edit));
         edits.push({id:edit.id,commandId:evidence.record.id,codes});
         if(evidence.exitCode!==(edit.code?1:0)||edit.code&&!codes.includes(edit.code))throw Object.assign(Error('LOADER_EDIT_UNEXPECTED'),{evidence:evidence.record});
       }
@@ -192,17 +197,14 @@ async function runPilot(pin,settings){
     const grouped=new Map();
     for(const artifact of cases){const key=callableOf(artifact);grouped.set(key,{locator:artifact.locator,cases:(grouped.get(key)?.cases??0)+1});}
     result.mutation={limit:MUTANT_LIMIT,callables:[]};
-    const mismatch=code=>new RegExp(`(?<![A-Z_])${code}`);
     for(const [callable,{locator,cases:caseCount}] of [...grouped].sort(([a],[b])=>a.localeCompare(b))){
-      const file=path.join(root,locator.module),pristine=await readFile(file,'utf8'),generated=generateLogicMutants(pristine,locator,ts,(pin.external??[]).map(declaration=>parseDevExternal(declaration).name));
+      const file=path.join(root,locator.module),pristine=await readFile(file,'utf8'),generated=generateLogicMutants(pristine,locator,ts,declared.map(declaration=>parseDevExternal(declaration).name));
       if(!generated)throw Error('MUTATION_TARGET_NOT_FOUND');
       await keepOnly(callable);
       const entry={callable,cases:caseCount,generated:generated.length,applied:0,detected:0,mutants:[]};
       for(const mutant of generated.slice(0,MUTANT_LIMIT)){
-        await writeFile(file,mutant.source);
-        let evidence;
-        try{evidence=await observe([process.execPath,cli,'verify'],root,300000,'',replayEnv);}finally{await writeFile(file,pristine);}
-        const detected=evidence.exitCode===1,codes=detected?MISMATCH_CODES.filter(code=>mismatch(code).test(evidence.output)):[];
+        const {evidence,codes:printed}=await verifyEdit(file,pristine,mutant.source);
+        const detected=evidence.exitCode===1,codes=detected?printed:[];
         if(evidence.errorCode||evidence.signal||![0,1].includes(evidence.exitCode)||(detected&&!codes.length))throw Object.assign(Error(evidence.errorCode??'MUTANT_VERIFY_FAILED'),{evidence:evidence.record});
         entry.mutants.push({kind:mutant.kind,line:mutant.line,column:mutant.column,before:mutant.before,after:mutant.after,commandId:evidence.record.id,detected,codes});
         entry.applied++;if(detected)entry.detected++;

@@ -177,6 +177,9 @@ export function withDevContext<T>(frame: RuntimeFrame | undefined, invoke: () =>
   try { return invoke(); } finally { state.current = previous; }
 }
 
+/** Runs a rewritten call once its receiver and arguments have been evaluated, in that order. */
+export function devInvoke<B, A, T>(binding: B, args: A, call: (binding: B, args: A) => T): T { return call(binding, args); }
+
 /** Capture requirements analysis attaches to a target. */
 export interface DevCallPolicy { plainValues?: boolean; bindings?: readonly DevBinding[] }
 function adapted(value: DevValue | undefined): boolean {

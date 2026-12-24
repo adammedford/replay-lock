@@ -82,7 +82,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   if (!externals.length && (!module || targets.length === 0)) return { ...analysis, code: options.code, map: null };
   let prefix = "__replaylock_dev";
   while (options.code.includes(prefix)) prefix += "_";
-  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`, stub = `${prefix}_stub`, trusted = `${prefix}_trusted`, namespace = `${prefix}_namespace`;
+  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`, invoke = `${prefix}_invoke`, stub = `${prefix}_stub`, trusted = `${prefix}_trusted`, namespace = `${prefix}_namespace`;
   const byNode = new Map(targets.map((candidate) => [candidate.node, candidate]));
   const frames = new Map(targets.map((candidate, index) => [candidate, `${prefix}_frame${index}`]));
   let sequence = 0;
@@ -90,12 +90,15 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   // This binding tuple captures receiver, method, then arguments in precisely
   // native order. Argument expressions stay outside new callbacks, including
   // await expressions; no expression gets evaluated twice.
+  // The replacement starts with an identifier, after a space: a parenthesis
+  // would continue the previous line of code written without semicolons, and an
+  // original that starts with punctuation may touch a keyword (`return[a].at(0)`).
   const invocation = (node: ts.CallExpression | ts.NewExpression, candidate: DevFunction, operation?: DevOperation): string => {
     const callee = node.expression;
     if (operation?.kind === "external" && options.replay) {
       // Reading the callee would touch its stub, so only the fallback does.
       const declared = (node.arguments ?? []).map((argument) => render(argument, candidate)).join(", ");
-      return `${effect}(${frames.get(candidate)}, ${JSON.stringify(operation.operation)}, [${declared}], () => (${callee.getText()})(), ${operation.asynchronous})`;
+      return ` ${effect}(${frames.get(candidate)}, ${JSON.stringify(operation.operation)}, [${declared}], () => (${callee.getText()})(), ${operation.asynchronous})`;
     }
     const binding = `${prefix}_binding${sequence++}`;
     const args = `${prefix}_args${sequence++}`;
@@ -113,7 +116,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     const call = operation
       ? `${effect}(${frame}, ${JSON.stringify(operation.operation)}, ${traceArguments}, () => ${native}${operation.kind === "external" && operation.asynchronous ? ", true" : ""})`
       : trust ? `${trusted}(${frame}, ${JSON.stringify(trust)}, ${args}, () => ${native})` : `${context}(${frame}, () => ${native})`;
-    return `((${binding}, ${args}) => ${call})(${receiver}, [${argumentsText}])`;
+    return ` ${invoke}(${receiver}, [${argumentsText}], (${binding}, ${args}) => ${call})`;
   };
   // An arrow has no `arguments`, so its wrapper records its parameters. An
   // arrow with patterns or defaults takes synthetic parameters (preserving
@@ -186,7 +189,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   if (module && targets.length) replace(module.sourceFile);
   for (const [index, item] of externals.entries()) edits.overwrite(item.start, item.end, item.render({ stub, namespace, local: `${prefix}_external${index}` }));
   const helpers = [
-    ...(targets.length ? [`observeDevCall as ${observe}`, `withDevContext as ${context}`, `devEffect as ${effect}`] : []),
+    ...(targets.length ? [`observeDevCall as ${observe}`, `withDevContext as ${context}`, `devEffect as ${effect}`, `devInvoke as ${invoke}`] : []),
     ...(targets.some((candidate) => candidate.trusted.size) ? [`devTrusted as ${trusted}`] : []),
     ...(externals.length ? [`devExternalStub as ${stub}`, `devExternalNamespace as ${namespace}`] : []),
   ];

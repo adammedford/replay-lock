@@ -104,7 +104,7 @@ const coveredFindingCodes = new Set(["CLOCK_ACCESS", "RANDOMNESS", "IO", "ENVIRO
  * What trust in a package export never waives. Trust stands in for code analysis
  * cannot follow; an effect it did identify would run for real during replay.
  */
-const untrustedCodes = new Set(["CLOCK_ACCESS", "RANDOMNESS", "IO", "ENVIRONMENT_DEPENDENCE", "LOCALE_DEPENDENCE", "UNINSTRUMENTED_EFFECT", "EFFECTFUL_INITIALIZATION", "ARGUMENT_MUTATION"]);
+const unwaivableCodes = new Set([...coveredFindingCodes, "UNINSTRUMENTED_EFFECT", "EFFECTFUL_INITIALIZATION", "ARGUMENT_MUTATION"]);
 
 /** Static discovery only: importing or invoking project code is never necessary. */
 export function analyzeDevProject(root: string, options: ResolvedDevOptions, environment: DevEnvironment): DevAnalysis {
@@ -1413,7 +1413,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
         const ambiguous = call.arguments.some(ts.isSpreadElement) || target.node.parameters.some((parameter) => !!parameter.dotDotDotToken) || target.problems.has("ARGUMENT_MUTATION") && mutations.size === 0;
         const borrowed = ambiguous ? call.arguments.map((_, index) => index) : [...mutations].filter((index) => !call.arguments[index] || !ownedArgument(call.arguments[index]!, candidate.node, call));
         for (const code of target.problems) {
-          if (candidate.trusted.has(call) && !untrustedCodes.has(code)) continue;
+          if (candidate.trusted.has(call) && !unwaivableCodes.has(code)) continue;
           if (code === "ARGUMENT_MUTATION" && !ambiguous && borrowed.length === 0) continue;
           if (!candidate.problems.has(code)) { candidate.problems.inherit(code, target.problems, call); changed = true; }
         }

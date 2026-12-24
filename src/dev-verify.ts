@@ -409,8 +409,8 @@ for (const [index, artifact] of cases.entries()) test(artifact.caseId, async () 
     if (error?.code === 'TRACE_MISMATCH') throw new Error(describeDevTraceDifference(artifact, error.difference));
     throw error;
   }
-  if (JSON.stringify(encodeDevValue(args, codec)) !== sealed) throw new Error('MUTATED_INPUT: ' + artifact.locator.module + ' changed its arguments during replay');
   if (difference) throw new Error(difference);
+  if (JSON.stringify(encodeDevValue(args, codec)) !== sealed) throw new Error('MUTATED_INPUT: ' + artifact.locator.module + ' changed its arguments during replay');
 });
 `;
 }

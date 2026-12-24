@@ -39,12 +39,12 @@ const files = {
 };
 const trust = (versions = '^1.0.0', names = ['ensure', 'shared', 'defaults', 'stamp']) => [{ package: 'ensure', exports: names.map(name => ({ export: name, versions })) }];
 const configuration = { effects: { external: ['db#db'] }, trustedPackages: trust() };
-const loader = `import { db } from 'db';
-import { ensure } from 'ensure';
+const loader = `import { db } from 'db'
+import { ensure } from 'ensure'
 export async function target({ params }) {
-  const user = await db.user.findFirst({ where: { username: params.username } });
-  ensure(user, 'User not found', { status: 404 });
-  return { user, joined: user.createdAt.toLocaleDateString() };
+  const user = await db.user.findFirst({ where: { username: params.username } })
+  ensure(user, 'User not found', { status: 404 })
+  return { user, joined: user.createdAt.toLocaleDateString() }
 }`;
 const request = username => ({ params: { username }, request: new Request('http://localhost/'), context: { get() {} } });
 
@@ -102,11 +102,11 @@ test('a database-backed loader records a found and a missing user, and replays w
   await saved(root, found.observation); await saved(root, missing.observation);
   await put(root, 'node_modules/db/index.js', `throw new Error('the database was loaded');`);
   await verify(root, loader, 0);
-  await verify(root, edit(loader, 'return { user, joined: user.createdAt.toLocaleDateString() };', 'const created = user.createdAt; const joined = created.toLocaleDateString(); return { joined, user };'), 0);
+  await verify(root, edit(loader, 'return { user, joined: user.createdAt.toLocaleDateString() }', 'const created = user.createdAt; const joined = created.toLocaleDateString(); return { joined, user };'), 0);
   await verify(root, edit(loader, 'username: params.username', 'id: params.username'), 1, /TRACE_MISMATCH/);
   await verify(root, edit(loader, 'return { user, joined', 'return { joined'), 1, /OUTPUT_MISMATCH/);
   await verify(root, edit(loader, 'status: 404', 'status: 410'), 1, /OUTPUT_MISMATCH.*\$\.value\.status.*404.*410/);
-  await verify(root, edit(loader, "ensure(user, 'User not found', { status: 404 });", 'if (!user) return null;'), 1, /OUTPUT_MISMATCH/);
+  await verify(root, edit(loader, "ensure(user, 'User not found', { status: 404 })", 'if (!user) return null'), 1, /OUTPUT_MISMATCH/);
   // Reading a property the recording left out is not a pass.
   await verify(root, edit(loader, '{ params }', '{ params, request }'), 2, /ARGUMENT_NOT_RECORDED.*arguments\[0\]\.request/);
   await verify(root, edit(edit(loader, '{ params }', 'args'), 'params.username', 'args.params.username'), 2, /ARGUMENT_NOT_RECORDED.*all of arguments\[0\]/);
@@ -237,6 +237,31 @@ test('a whole Response is recorded as a completion only when it can be compared'
   await rejects(() => encodeDevCompletion({ nested: new Response('x') }), /UNSUPPORTED_VALUE/);
   assert.throws(() => validateDevValue(json), /UNSUPPORTED_VALUE/);
   assert.throws(() => encodeDevValue('$2b$10$' + 'a'.repeat(53)), /SENSITIVE_VALUE/);
+});
+
+test('rewritten calls stay separate from the code around them', { timeout: 60000 }, async t => {
+  const root = await fixture(t, files);
+  // Without semicolons a statement ends only because the next line cannot continue it.
+  const source = `import { ensure } from 'ensure'
+import { db } from 'db'
+function note(list) { return list.length }
+export async function target(items) {
+  const first = items[0]
+  ensure(first, 'none')
+  const count = note(items)
+  note(items)
+  const at = Date.now()
+  Date.now()
+  const user = await db.user.findFirst({ where: { username: first } })
+  note(items)
+  if(at)return(note)(items) + count + user.id
+  return[at].length
+}`;
+  const { observation, blocks, thrown } = await record(root, source, [['kody', 'b']]);
+  assert.equal(thrown, undefined); assert.equal(blocks, '[]');
+  assert.deepEqual(observation.completion.value, { kind: 'number', value: 5 });
+  await saved(root, observation);
+  await verify(root, source, 0);
 });
 
 test('eligibility is unchanged when nothing is trusted', async t => {

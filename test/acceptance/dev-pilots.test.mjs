@@ -169,11 +169,12 @@ test('schema 4 evidence requires both loader cases, no database, and every pinne
   Object.assign(pilot.counts,{mutantsApplied:1,mutantsDetected:1,passThrough:0});
   const loaderCase=(caseId,pending=false)=>({callable:pin.loader,caseId,environment:'node',operations:['external:#app/utils/db.server.ts#prisma.user.findFirst'],pending,passThrough:false});
   pilot.externals={declared:externalsFor(pin,4),cases:[loaderCase('found'),loaderCase('missing'),{...loaderCase('hook',true),callable:'app/utils/misc.tsx#useIsPending',operations:['external:react-router#useNavigation']}]};
-  pilot.loader={callable:pin.loader,cases:[{caseId:'found',kind:'return'},{caseId:'missing',kind:'throw',status:404}],databaseAbsent:true,databaseModuleReplaced:true,edits:LOADER_EDITS.map((edit,index)=>({id:edit.id,commandId:100+index,codes:edit.code?[edit.code]:[]}))};
+  pilot.loader={callable:pin.loader,cases:[{caseId:'found',kind:'return',localeRead:true},{caseId:'missing',kind:'throw',status:404}],databaseAbsent:true,databaseModuleReplaced:true,edits:LOADER_EDITS.map((edit,index)=>({id:edit.id,commandId:100+index,codes:edit.code?[edit.code]:[]}))};
   assert.equal(validatePilotReport(report,{requireBoth:false}).schemaVersion,4);
   for(const [name,mutate] of [
     ['no thrown case',p=>{p.loader.cases.pop();}],
     ['a thrown case that is not a 404',p=>{p.loader.cases[1].status=500;}],
+    ['no recorded locale read',p=>{p.loader.cases[0].localeRead=false;}],
     ['a loader case nobody accepted',p=>{p.loader.cases[0].caseId='other';}],
     ['a database file present during replay',p=>{p.loader.databaseAbsent=false;}],
     ['a loadable database module',p=>{p.loader.databaseModuleReplaced=false;}],
