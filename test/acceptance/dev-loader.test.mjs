@@ -269,26 +269,45 @@ export async function target(items) {
 
 test('trust is refused when the package can reach a declared external by any import form', async t => {
   const root = await fixture(t, files);
+  await put(root, 'node_modules/ensure/bare', `module.exports = require('db');`);
+  await put(root, 'node_modules/mid/package.json', '{"name":"mid","version":"1.0.0","exports":{"import":"./e.mjs","require":"./i.cjs"}}');
+  await put(root, 'node_modules/mid/e.mjs', 'export const db = null;');
+  await put(root, 'node_modules/mid/i.cjs', `module.exports = require('db');`);
   const uses = 'export function ensure(x) { return db.user.findFirst(x); }';
   await put(root, 'src/target.js', loader);
+  const cjs = (load) => `exports.ensure = (x) => { ${load}; return db.user.findFirst(x); };`;
   for (const [name, entry, client] of [
+    ['aliased require', cjs(`const load = require; const { db } = load('db')`), ''],
+    ['indirect require', cjs(`const { db } = (0, require)('db')`), ''],
+    ['computed require', cjs(`const { db } = require('d' + 'b')`), ''],
+    ['require of an extensionless file', cjs(`const { db } = require('./bare')`), ''],
+    ['require condition', cjs(`const { db } = require('mid')`), ''],
+    ['createRequire', `import { createRequire } from 'node:module'; export function ensure(x) { return createRequire(import.meta.url)('db').db.user.findFirst(x); }`, ''],
+    ['computed import', `export async function ensure(x) { return (await import('d' + 'b')).db.user.findFirst(x); }`, ''],
     ['re-export', `import { db } from './client.js'; ${uses}`, `export { db } from 'db';`],
     ['star re-export', `import { db } from './client.js'; ${uses}`, `export * from 'db';`],
     ['require', `const { db } = require('./client.js'); exports.ensure = (x) => db.user.findFirst(x);`, `module.exports = require('db');`],
     ['dynamic import', `export async function ensure(x) { const { db } = await import('db'); return db.user.findFirst(x); }`, ''],
   ]) {
-    await put(root, 'node_modules/ensure/package.json', JSON.stringify({ name: 'ensure', version: '1.2.0', type: name === 'require' ? 'commonjs' : 'module', exports: './index.js' }));
+    await put(root, 'node_modules/ensure/package.json', JSON.stringify({ name: 'ensure', version: '1.2.0', type: /exports\./.test(entry) ? 'commonjs' : 'module', exports: './index.js' }));
     await put(root, 'node_modules/ensure/index.js', entry);
     await put(root, 'node_modules/ensure/client.js', client);
     const result = transform(root, loader);
     assert.ok(result.diagnostics.some(item => item.locator?.namePath[0] === 'target' && item.code === 'UNINSTRUMENTED_EFFECT'), name);
   }
+  // Ordinary CommonJS stays trusted.
+  await put(root, 'node_modules/ensure/package.json', JSON.stringify({ name: 'ensure', version: '1.2.0', type: 'commonjs', exports: './index.js' }));
+  await put(root, 'node_modules/ensure/client.js', 'module.exports = { check: Boolean };');
+  await put(root, 'node_modules/ensure/index.js', `const { check } = require('./client.js'); exports.ensure = (x) => check(x);`);
+  assert.equal(refusal(transform(root, loader)), undefined);
 });
 
 test('an effect in the initializer of a trusted export still counts', async t => {
   const root = await fixture(t, files);
   await put(root, 'node_modules/ensure/index.js', `const make = (n) => (x) => x + (n > 0 ? 1 : 0);\nexport const shared = make(Date.now());`);
-  for (const [source, name] of [[`import { shared } from 'ensure';`, 'shared'], [`import * as all from 'ensure';`, 'all.shared']]) {
+  await put(root, 'src/barrel.js', `export { shared } from 'ensure';`);
+  await put(root, 'src/star.js', `export * from './barrel.js';`);
+  for (const [source, name] of [[`import { shared } from 'ensure';`, 'shared'], [`import * as all from 'ensure';`, 'all.shared'], [`import * as all from './barrel.js';`, 'all.shared'], [`import * as all from './star.js';`, 'all.shared']]) {
     const target = `${source}\nexport function target(x) { return ${name}(x); }`;
     await put(root, 'src/target.js', target);
     assert.equal(refusal(transform(root, target)), 'EFFECTFUL_INITIALIZATION', name);

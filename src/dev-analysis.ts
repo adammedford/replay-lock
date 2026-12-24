@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
@@ -587,19 +588,24 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
   };
   /**
    * Whether the code behind a trusted export can reach a declared external,
-   * which replay would run for real. Packages are not analyzed here, so every
-   * import form counts, `require` included.
+   * which replay would run for real. A load whose target is unknown counts as
+   * reaching one.
    */
   const packageReachesExternal = (start: string): boolean => {
     const seen = new Set<string>([start]);
     for (const file of seen) {
-      if (!/\.[cm]?[jt]sx?$/.test(file) || !isFile(file)) continue;
-      const text = modules.get(file)?.sourceFile.text ?? read(file);
-      if (!modules.has(file)) metadata.set(file, text);
-      for (const { fileName: specifier } of ts.preProcessFile(text, true, true).importedFiles) {
-        if (externals(file, specifier).size) return true;
-        const dependency = resolve(file, specifier);
-        if (dependency) seen.add(dependency);
+      if (/\.(?:json|node|wasm|css)$/.test(file) || !isFile(file)) continue;
+      const source = modules.get(file)?.sourceFile ?? ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+      if (!modules.has(file)) metadata.set(file, source.text);
+      const loads = moduleLoads(source);
+      if (!loads) return true;
+      for (const { specifier, required } of loads) {
+        if (builtins.has(specifier.replace(/^node:/, ""))) continue;
+        // A package may resolve the declared specifier to its own nested copy.
+        if (externals(file, specifier).size || declarations.some((entry) => entry.specifier === specifier && !/^[.#]/.test(specifier))) return true;
+        const found = [resolve(file, specifier), ...(required ? [requiredFile(file, specifier)] : [])].filter((item) => item !== undefined);
+        if (!found.length && specifier.startsWith(".")) return true;
+        for (const dependency of found) seen.add(dependency);
       }
     }
     return false;
@@ -712,7 +718,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     return (ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isEnumDeclaration(node) || ts.isExportAssignment(node)) && ts.isSourceFile(node.parent) ? node : undefined;
   };
   /** A referenced top-level declaration, namespace-imported module, or unresolved import binding. */
-  const referenceTarget = (node: ts.Identifier): ts.Node | undefined => {
+  const referenceTarget = (node: ts.Identifier | ts.StringLiteralLike): ts.Node | undefined => {
     const own = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
     const local = own?.declarations?.[0];
     if (!own || !local) return undefined;
@@ -1280,8 +1286,13 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
         // Trust does not cover how the binding was initialized.
         let binding = unwrap(child.expression);
         while (ts.isPropertyAccessExpression(binding) || ts.isElementAccessExpression(binding)) binding = unwrap(binding.expression);
-        const initialized = ts.isIdentifier(binding) ? referenceTarget(binding) : undefined;
-        if (initialized && !references.has(initialized)) references.set(initialized, child);
+        const callee = unwrap(child.expression);
+        // A namespace may be a project barrel; its member leads to the export itself.
+        const member = ts.isPropertyAccessExpression(callee) ? callee.name : ts.isElementAccessExpression(callee) ? callee.argumentExpression : undefined;
+        for (const name of [binding, member]) {
+          const initialized = name && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? referenceTarget(name) : undefined;
+          if (initialized && !references.has(initialized)) references.set(initialized, child);
+        }
         // Unanalyzed code may call methods of the values it is given.
         if (child.arguments.length) candidate.implicitBuiltins = true;
         for (const argument of child.arguments) inspect(argument);
@@ -1682,6 +1693,28 @@ function referenceIdentifier(node: ts.Identifier): boolean {
   if ((ts.isVariableDeclaration(parent) || ts.isParameter(parent) || ts.isFunctionDeclaration(parent) || ts.isFunctionExpression(parent) || ts.isBindingElement(parent)) && parent.name === node) return false;
   if (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) return false;
   return true;
+}
+/** The file `require` would load, which package `exports` conditions may make differ from an import's. */
+function requiredFile(from: string, specifier: string): string | undefined {
+  try { return createRequire(from).resolve(specifier); } catch { return undefined; }
+}
+/** Every module a file loads, or undefined when it can load one that is not named by a literal. */
+function moduleLoads(source: ts.SourceFile): { specifier: string; required: boolean }[] | undefined {
+  const loads: { specifier: string; required: boolean }[] = [];
+  let known = true;
+  const visit = (node: ts.Node): void => {
+    if (!known) return;
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) loads.push({ specifier: node.moduleSpecifier.text, required: false });
+    else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      const argument = node.arguments[0];
+      if (!argument || !ts.isStringLiteralLike(argument)) { known = false; return; }
+      loads.push({ specifier: argument.text, required: node.expression.kind !== ts.SyntaxKind.ImportKeyword });
+      return;
+    } else if (ts.isIdentifier(node) && (node.text === "require" || node.text === "createRequire") && !ts.isTypeOfExpression(node.parent)) { known = false; return; }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return known ? loads : undefined;
 }
 function memberName(node: ts.PropertyAccessExpression | ts.ElementAccessExpression): string | undefined {
   if (ts.isPropertyAccessExpression(node)) return node.name.text;
