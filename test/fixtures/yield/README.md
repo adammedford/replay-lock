@@ -4,6 +4,8 @@
 
 `false-safe/` holds one replay hazard per export: effects hidden in implicitly invoked functions or callbacks, untraced host state, mutable or accessor-backed tables, environment snapshots, prototype patching, and effectful module initialization.
 
+`packages/hooklike` in both directories stands for a framework package whose exports are declared through `expectations.external`: the corpus calls them in supported ways, and `false-safe/project/src/externals.ts` and `external-boot.ts` use them in ways that must stay refused.
+
 `expectations.json` is checked by `test/acceptance/dev-yield.test.mjs`:
 
 - `corpus.eligible` is the exact eligible set per realm. A change that makes more ordinary code capturable updates this list in the same pull request.

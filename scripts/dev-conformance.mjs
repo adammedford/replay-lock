@@ -6,7 +6,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createDevProjectCache } from '../dist/dev-transform.js';
 import { resolveDevOptions } from '../dist/dev-options.js';
 import * as api from '../dist/dev-runtime.js';
-import { generatedProgram, generatedIdiomProgram, evaluatePrograms, evaluateFaults } from './dev-conformance-programs.mjs';
+import { generatedProgram, generatedIdiomProgram, evaluatePrograms, evaluateFaults, evaluateLoader, evaluateRequests } from './dev-conformance-programs.mjs';
 export async function runConformance({seed,count=32,realm='both',family='core'}={}){
   if(!Number.isSafeInteger(count)||count<1||count>1000||seed!==undefined&&(!Number.isSafeInteger(seed)||seed<0||seed>0xffffffff)||!['node','browser','both'].includes(realm)||!['core','idioms'].includes(family))throw Error('invalid conformance options');
   const generate=family==='idioms'?generatedIdiomProgram:generatedProgram;
@@ -20,17 +20,17 @@ export async function runConformance({seed,count=32,realm='both',family='core'}=
     for(const environment of realm==='both'?['node','browser']:[realm]){
       let runtimeImport=new URL('../dist/dev-runtime.js',import.meta.url).href;
       if(environment==='browser'){
-        const content=new Map([['/runtime',await readFile(new URL('../dist/dev-runtime.js',import.meta.url),'utf8')],['/dev-values.js',await readFile(new URL('../dist/dev-values.js',import.meta.url),'utf8')],['/dev-intrinsics.js',await readFile(new URL('../dist/dev-intrinsics.js',import.meta.url),'utf8')],['/suite',await readFile(new URL('./dev-conformance-programs.mjs',import.meta.url),'utf8')]]);
+        const content=new Map([['/runtime',await readFile(new URL('../dist/dev-runtime.js',import.meta.url),'utf8')],['/dev-contract.js',await readFile(new URL('../dist/dev-contract.js',import.meta.url),'utf8')],['/dev-values.js',await readFile(new URL('../dist/dev-values.js',import.meta.url),'utf8')],['/dev-intrinsics.js',await readFile(new URL('../dist/dev-intrinsics.js',import.meta.url),'utf8')],['/suite',await readFile(new URL('./dev-conformance-programs.mjs',import.meta.url),'utf8')]]);
         server=createServer((req,res)=>{const text=content.get(req.url);res.setHeader('Content-Type',text?'text/javascript':'text/html');res.end(text??'<title>Conformance</title>');});await new Promise(r=>server.listen(0,'127.0.0.1',r));
         runtimeImport=`http://127.0.0.1:${server.address().port}/runtime`;
       }
       const compiled=programs.map(p=>{const transform=cache.transform({root,id:path.join(root,'src',`${p.seed}.js`),code:p.code,options,environment,generation:'conformance',runtimeImport});return {...p,instrumented:transform.code,diagnostics:transform.diagnostics};});
       if(environment==='node'){
         let id=0;const load=async code=>{const file=path.join(root,'.replaylock',`module-${id++}.mjs`);await mkdir(path.dirname(file),{recursive:true});await writeFile(file,code);return import(pathToFileURL(file).href);};
-        result.realms.node={...await evaluatePrograms(compiled,api,load),faults:await evaluateFaults(api)};
+        result.realms.node={...await evaluatePrograms(compiled,api,load),faults:await evaluateFaults(api),loader:await evaluateLoader(api),requests:await evaluateRequests(api)};
       }else{
         const {chromium}=await import('playwright');browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.goto(runtimeImport.replace('/runtime','/'));
-        result.realms.browser=await page.evaluate(async programs=>{const api=await import('/runtime'),suite=await import('/suite');const load=async code=>{const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));try{return await import(url);}finally{URL.revokeObjectURL(url);}};return {...await suite.evaluatePrograms(programs,api,load),faults:await suite.evaluateFaults(api)};},compiled);
+        result.realms.browser=await page.evaluate(async programs=>{const api=await import('/runtime'),suite=await import('/suite');const load=async code=>{const url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));try{return await import(url);}finally{URL.revokeObjectURL(url);}};return {...await suite.evaluatePrograms(programs,api,load),faults:await suite.evaluateFaults(api),loader:await suite.evaluateLoader(api),requests:await suite.evaluateRequests(api)};},compiled);
         await browser.close();browser=undefined;await new Promise(r=>server.close(r));server=undefined;
       }
     }

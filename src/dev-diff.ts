@@ -1,6 +1,7 @@
 import type { DevCase, DevCodecOptions, DevCompletion, DevValue } from "./dev-contract.js";
+import { devExternalDeclaration } from "./dev-contract.js";
 import type { DevTraceDifference } from "./dev-runtime.js";
-import { assertDevSafe, encodeDevValue, validateDevValue } from "./dev-values.js";
+import { assertDevSafe, encodeDevCompletion, validateDevCallArguments, validateDevCompletion, validateDevValue } from "./dev-values.js";
 
 export interface DevDifference { path: string; expected: string; actual: string }
 type Comparison = DevCase["comparison"];
@@ -19,7 +20,13 @@ function excerpt(value: DevValue | undefined): string {
     case "date": return `Date(${quoted(value.value)})`;
     case "bytes": return `${value.type}(${quoted(value.value)})`;
     case "array": return `Array(${value.items.length})`;
-    case "record": return bounded(`Object(${value.entries.map(entry => quoted(entry.key)).join(", ")})`, EXCERPT_LIMIT);
+    case "record": case "bound": return bounded(`Object(${value.entries.map(entry => quoted(entry.key)).join(", ")})`, EXCERPT_LIMIT);
+    case "formData": return bounded(`FormData(${value.entries.map(entry => quoted(entry.name)).join(", ")})`, EXCERPT_LIMIT);
+    case "response": return `Response(${value.status})`;
+    case "request": return bounded(`Request(${quoted(value.method)}, ${quoted(value.url)})`, EXCERPT_LIMIT);
+    case "argumentReference": return bounded(`Request at ${printable(value.path.slice(1).reduce<string>((path, step) => typeof step === "number" ? `${path}[${step}]` : property(path, step), `$${value.path[0]}`))}`, EXCERPT_LIMIT);
+    case "resultReference": return `<result of declared call ${value.call}>`;
+    case "withheld": return "<result passed directly to another declared call>";
     case "error": return bounded(`${value.name}(${quoted(value.message)})`, EXCERPT_LIMIT);
     case "adapted": return bounded(`Adapter(${quoted(value.adapterId)}, version ${value.version})`, EXCERPT_LIMIT);
   }
@@ -61,6 +68,19 @@ function first(expected: DevValue | undefined, actual: DevValue | undefined, pat
     return;
   }
   if (expected.kind === "record" && actual.kind === "record") return fields(expected.entries, actual.entries, path, leaf, tolerate);
+  if (expected.kind === "formData" && actual.kind === "formData" && expected.entries.length === actual.entries.length) {
+    for (const [index, entry] of expected.entries.entries()) {
+      const other = actual.entries[index]!;
+      const difference = scalar(`${path}.entries[${index}].name`, entry.name, other.name) ?? scalar(`${path}.entries[${index}].value`, entry.value, other.value);
+      if (difference) return difference;
+    }
+    return;
+  }
+  if (expected.kind === "response" && actual.kind === "response") {
+    const headers = (response: typeof expected) => response.headers.map((header) => ({ key: header.name, value: { kind: "string" as const, value: header.value } }));
+    return scalar(`${path}.status`, expected.status, actual.status) ?? scalar(`${path}.statusText`, expected.statusText, actual.statusText)
+      ?? fields(headers(expected), headers(actual), `${path}.headers`, [], exactly) ?? scalar(`${path}.body`, expected.body, actual.body);
+  }
   if (expected.kind === "error" && actual.kind === "error") return scalar(`${path}.name`, expected.name, actual.name) ?? scalar(`${path}.message`, expected.message, actual.message) ?? fields(expected.fields, actual.fields, path, leaf, tolerate);
   if (expected.kind === "adapted" && actual.kind === "adapted") return scalar(`${path}.adapterId`, expected.adapterId, actual.adapterId) ?? scalar(`${path}.version`, expected.version, actual.version) ?? first(expected.payload, actual.payload, `${path}.payload`, leaf, exactly);
   if (expected.kind === "bytes" && actual.kind === "bytes" && expected.type !== actual.type) return scalar(`${path}.type`, expected.type, actual.type);
@@ -69,7 +89,9 @@ function first(expected: DevValue | undefined, actual: DevValue | undefined, pat
 
 /** Both sides are validated completely before even a short excerpt can be rendered. */
 export function diffDevValues(expected: unknown, actual: unknown, comparison: Comparison = "exact", path = "$"): DevDifference | undefined {
-  const left = validateDevValue(expected), right = validateDevValue(actual);
+  return compare(validateDevValue(expected), validateDevValue(actual), comparison, path);
+}
+function compare(left: DevValue, right: DevValue, comparison: Comparison, path: string): DevDifference | undefined {
   if (comparison !== "exact") {
     for (const entry of comparison.leaves) {
       if (!Number.isFinite(entry.epsilon) || entry.epsilon <= 0) throw new Error("INVALID_COMPARISON");
@@ -86,7 +108,7 @@ export function diffDevValues(expected: unknown, actual: unknown, comparison: Co
 
 export function diffDevCompletions(expected: DevCompletion, actual: DevCompletion, comparison: Comparison = "exact"): DevDifference | undefined {
   // Validate even when the completion kind alone already differs.
-  const valueDifference = diffDevValues(expected.value, actual.value, comparison, "$.value");
+  const valueDifference = compare(validateDevCompletion(expected.value), validateDevCompletion(actual.value), comparison, "$.value");
   return scalar("$.kind", expected.kind, actual.kind) ?? valueDifference;
 }
 
@@ -101,10 +123,10 @@ function details(difference: DevDifference): string {
   return `path ${difference.path}; expected ${difference.expected}; actual ${difference.actual}`;
 }
 
-export function describeDevCompletionDifference(artifact: Identity & Pick<DevCase, "completion" | "comparison">, actual: { kind: "return" | "throw"; value: unknown }, codec: DevCodecOptions = {}): string | undefined {
+export async function describeDevCompletionDifference(artifact: Identity & Pick<DevCase, "completion" | "comparison">, actual: { kind: "return" | "throw"; value: unknown }, codec: DevCodecOptions = {}): Promise<string | undefined> {
   const prefix = `OUTPUT_MISMATCH ${identity(artifact)}; ${artifact.completion.kind} -> ${actual.kind}`;
   try {
-    const difference = diffDevCompletions(artifact.completion, { kind: actual.kind, value: encodeDevValue(actual.value, codec) }, artifact.comparison);
+    const difference = diffDevCompletions(artifact.completion, { kind: actual.kind, value: await encodeDevCompletion(actual.value, codec) }, artifact.comparison);
     return difference ? `${prefix}; ${details(difference)}` : undefined;
   } catch {
     return `${prefix}; path $.value; value unavailable (unsupported or sensitive value)`;
@@ -123,13 +145,14 @@ export function describeDevTraceDifference(context: Identity, input: DevTraceDif
     const location = `${prefix}; trace[${input.index}]${operation ? ` operation ${bounded(printable(operation), 80)}` : ""}`;
     // Do not print either side if the new effect inputs cannot pass the codec.
     if (input.reason === "unrenderable") return `${location}; arguments unavailable (unsupported or sensitive value)`;
-    if (expected?.kind === "call") validateDevValue(expected.arguments);
-    if (actual?.arguments) validateDevValue(actual.arguments);
+    const checked = (call: { operation: string; arguments?: DevValue }): DevValue => validateDevCallArguments(call.arguments, devExternalDeclaration(call.operation) !== undefined);
+    if (expected?.kind === "call") checked(expected);
+    if (actual?.arguments) checked(actual);
     if (input.reason === "missing") return `${location}; missing effect${expected && expected.kind !== "call" ? " settlement" : ""}`;
     if (input.reason === "additional") return `${location}; additional effect`;
     if (expected?.kind === "call" && actual) {
       if (expected.operation !== actual.operation) return `${location}; expected operation ${bounded(printable(expected.operation), 80)}; actual operation ${bounded(printable(actual.operation), 80)}`;
-      const difference = diffDevValues(expected.arguments, actual.arguments, "exact", "$.arguments");
+      const difference = compare(checked(expected), checked(actual), "exact", "$.arguments");
       if (difference) return `${location}; ${details(difference)}`;
     }
     return `${location}; effect order or settlement differs`;

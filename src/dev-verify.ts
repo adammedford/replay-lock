@@ -7,11 +7,12 @@ import type { Plugin } from "vite";
 import MagicString from "magic-string";
 import ts from "typescript";
 import type { DevCase, DevEnvironment, DevTarget, ResolvedDevOptions } from "./dev-contract.js";
-import { devArtifactJson, parseDevCase } from "./dev-artifacts.js";
+import { devArtifactJson, devCaseExternals, parseDevCase } from "./dev-artifacts.js";
 import { analyzeDevProject, createDevProjectCache } from "./dev-transform.js";
+import { installed } from "./dev-analysis.js";
 import { resolveCallableModuleLocator } from "./callable-locator.js";
 import { findProjectConfiguration } from "./project-configuration.js";
-import { assertDevSafe } from "./dev-values.js";
+import { assertDevSafe, unrecordedDevArgument } from "./dev-values.js";
 import { makeStateDirectory } from "./model.js";
 
 function failure(code: string, detail: string): never { throw Object.assign(new Error(`${code}: ${detail}`), { code }); }
@@ -76,13 +77,16 @@ export function reportDevVerificationError(error: unknown): void {
 }
 
 /** Requalify every target from current source without importing project modules. */
-export async function preflightDevCases(root: string, cases: readonly DevCase[], options: ResolvedDevOptions): Promise<void> {
+export async function preflightDevCases(root: string, cases: readonly DevCase[], options: ResolvedDevOptions, shared?: ReturnType<typeof createDevProjectCache>): Promise<void> {
   root = await realpath(root);
   const parsed = cases.map((artifact) => parseDevCase(JSON.stringify(artifact)));
-  const project = createDevProjectCache(root, options);
+  const project = shared ?? createDevProjectCache(root, options);
   const analyses = new Map<DevEnvironment, Awaited<ReturnType<typeof analyzeDevProject>>>();
   for (const artifact of parsed) {
     const target = `${artifact.locator.module}#${artifact.locator.namePath.join(".")}`;
+    // Before eligibility: without its declaration the callable would only look unsafe.
+    const undeclared = devCaseExternals(artifact).find((declaration) => !options.effects.external?.includes(declaration));
+    if (undeclared) failure("EXTERNAL_UNDECLARED", `${target} was recorded with ${undeclared}, which effects.external no longer declares`);
     const absolute = path.resolve(root, artifact.locator.module);
     const resolved = resolveCallableModuleLocator(root, absolute);
     if (!resolved.ok || resolved.locator !== artifact.locator.module) failure("ORPHANED_CALLABLE", target);
@@ -94,6 +98,8 @@ export async function preflightDevCases(root: string, cases: readonly DevCase[],
       failure(diagnostic ? "REPLAY_SAFETY_REGRESSION" : "ORPHANED_CALLABLE", `${target}${diagnostic ? ` (${diagnostic.code})` : ""}`);
     }
     if (discovered.requires?.includes("plainValues") && containsAdapter(artifact)) failure("REPLAY_SAFETY_REGRESSION", `${target} (UNSUPPORTED_VALUE)`);
+    const unrecorded = unrecordedDevArgument(artifact.arguments, discovered.bindings);
+    if (unrecorded) failure("ARGUMENT_NOT_RECORDED", `${target} reads ${unrecorded}, which this case did not record; record it again`);
     const transformed = project.transform({ root, id: absolute, code: await readFile(absolute, "utf8"), environment: artifact.environment, generation: "verify", options, replay: true });
     if (!transformed.targets.some((entry) => identity(entry) === identity(artifact) && entry.replayExport === discovered.replayExport)) failure("REPLAY_SAFETY_REGRESSION", target);
     if (artifact.environment === "node" && !/^v?22\./.test(process.version)) failure("RUNTIME_PROFILE_MISMATCH", "Node 22 is required");
@@ -195,11 +201,11 @@ interface WorkerInput { root: string; cases: DevCase[]; options: ResolvedDevOpti
 /** Internal child-process entrypoint; adapters and callables are only loaded by Vitest. */
 export async function runDevVerificationWorker(input: WorkerInput): Promise<number> {
   const { root, cases, options, temporary, index, phase } = input;
-  await preflightDevCases(root, cases, options);
+  const project = createDevProjectCache(root, options);
+  await preflightDevCases(root, cases, options, project);
   const realm = cases[0]!.environment;
   const runtime = cases[0]!.provenance.runtimeProfile;
   const configuration = await findProjectConfiguration(root);
-  const project = createDevProjectCache(root, options);
   const analysis = phase === "replay" ? project.analyze(realm) : undefined;
   const targets = analysis ? cases.map((artifact) => analysis.targets.find((entry) => identity(entry) === identity(artifact))!) : [];
   const filename = path.join(temporary, `replay-${index}.test.mjs`);
@@ -217,7 +223,7 @@ export async function runDevVerificationWorker(input: WorkerInput): Promise<numb
   ];
   const replayModule = (id: string): string | undefined => {
     const cleanId = id.split("?")[0]!;
-    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(cleanId) || cleanId.includes("/node_modules/") || cleanId.startsWith(temporary) || cleanId === configuration || cleanId.startsWith(path.dirname(runtimePath) + path.sep)) return;
+    if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(cleanId) || installed(cleanId) || cleanId.startsWith(temporary) || cleanId === configuration || cleanId.startsWith(path.dirname(runtimePath) + path.sep)) return;
     return resolveCallableModuleLocator(root, cleanId).ok ? cleanId : undefined;
   };
   const plugin: Plugin = {
@@ -350,8 +356,8 @@ async function replayPlugins(entries: import("vite").PluginOption[]): Promise<Pl
 function harness(cases: DevCase[], targets: DevTarget[], configuration: string | undefined, realm: DevEnvironment, phase: WorkerPhase): string {
   const configurationImport = configuration ? `import configuration from ${JSON.stringify(`/@fs/${configuration}`)};` : "const configuration = {};";
   return `import { test } from 'vitest';
-import { configureDevRuntime, replayDevTrace } from 'replaylock/dev/runtime';
-import { encodeDevValue, decodeDevValue, validateDevAdapters } from 'replaylock/dev/values';
+import { configureDevRuntime, replayDevArguments, replayDevTrace, sealReplayArguments } from 'replaylock/dev/runtime';
+import { decodeDevValue, validateDevAdapters } from 'replaylock/dev/values';
 import { describeDevCompletionDifference, describeDevTraceDifference } from 'replaylock/dev/diff';
 import { beginEnvironmentReads, finishEnvironmentReads, trackEnvironment } from '${environmentTrackerId}';
 ${realm === "node" ? "import { types } from 'node:util';" : ""}
@@ -390,19 +396,21 @@ for (const [index, artifact] of cases.entries()) test(artifact.caseId, async () 
   const module = await importTarget(artifact);
   const callable = module[targets[index].replayExport];
   if (typeof callable !== 'function') throw new Error('ORPHANED_CALLABLE');
-  const args = decodeDevValue(artifact.arguments, codec);
+  const args = replayDevArguments(artifact.arguments, codec);
+  const sealed = sealReplayArguments(args, codec);
   let difference;
   try { await replayDevTrace(artifact.trace, async () => {
     let kind = 'return', value;
     try { value = await callable(...args); }
     catch (error) { kind = 'throw'; value = error; }
-    difference = describeDevCompletionDifference(artifact, { kind, value }, codec);
-  }, codec); }
+    difference = await describeDevCompletionDifference(artifact, { kind, value }, codec);
+  }, codec, args); }
   catch (error) {
     if (error?.code === 'TRACE_MISMATCH') throw new Error(describeDevTraceDifference(artifact, error.difference));
     throw error;
   }
   if (difference) throw new Error(difference);
+  if (sealReplayArguments(args, codec) !== sealed) throw new Error('MUTATED_INPUT: ' + artifact.locator.module + ' changed its arguments during replay');
 });
 `;
 }

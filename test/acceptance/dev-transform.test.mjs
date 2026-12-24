@@ -9,6 +9,7 @@ import ts from "typescript";
 import { transformDevSource, analyzeDevProject } from "../../dist/dev-transform.js";
 import { configureDevRuntime, replayDevTrace } from "../../dist/dev-runtime.js";
 import { decodeDevValue } from "../../dist/dev-values.js";
+import { developmentProcessDefines } from "../../dist/dev-options.js";
 
 const runtimeImport = new URL("../../dist/dev-runtime.js", import.meta.url).href;
 const defaults = {
@@ -790,4 +791,24 @@ test("excluded configuration does not discover installed toolchain packages", (t
   const result = analyzeDevProject(root, options, "node");
   assert.deepEqual(names(result), ["entry"]);
   assert.deepEqual(result.diagnostics, []);
+});
+test("browser code that reads process while loading makes every importer ineligible", (t) => {
+  const read = (setup, environment = "browser", options = {}) => {
+    const root = project(t, { "secret.server.ts": `${setup}\nexport function secret() { return 1; }`, "source.ts": `import { secret } from "./secret.server.ts"; export function meta(n: number) { return n + 1; } export function loader() { return secret(); }` });
+    return names(transform(root, "source.ts", { environment, options: { ...defaults, ...options } }));
+  };
+  const secrets = `const secrets = process.env.SESSION_SECRET.split(",");`;
+  assert.deepEqual(read(secrets), []);
+  assert.deepEqual(read(`const { SESSION_SECRET } = process.env;`), []);
+  assert.deepEqual(read(`const options = { secure: process.env.NODE_ENV === "production", seed: process.env.SEED };`), []);
+  assert.ok(read(secrets, "node").includes("meta"));
+  // Vite replaces these, or the code never reaches the read.
+  assert.ok(read(`const production = process.env.NODE_ENV === "production";`).includes("meta"));
+  assert.ok(read(secrets, "browser", { processDefines: ["process.env"] }).includes("meta"));
+  assert.ok(read(secrets, "browser", { processDefines: ["process.env.SESSION_SECRET"] }).includes("meta"));
+  assert.deepEqual(read(secrets, "browser", { processDefines: ["process.env.OTHER"] }), []);
+  assert.ok(read(`const home = typeof process === "undefined" ? "" : process.env.HOME;`).includes("meta"));
+  // A read inside a function runs only when called.
+  assert.ok(read(`function home() { return process.env.HOME; }`).includes("meta"));
+  assert.deepEqual(developmentProcessDefines({ define: { "process.env.A": "1", "globalThis.process.env.B": "1", __APP__: "1", processor: "1" }, environments: { client: { define: { "process.env": "{}" } } } }), ["process.env", "process.env.A", "process.env.B"]);
 });

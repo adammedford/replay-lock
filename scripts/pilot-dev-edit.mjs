@@ -51,17 +51,42 @@ export function seedReturnRegression(source, locator, ts) {
   return changed;
 }
 
+/** Edits of the pinned profile loader, with the mismatch each must cause, or null for one that must still pass. */
+export const LOADER_EDITS=Object.freeze([
+  {id:'query',code:'EFFECT_TRACE_MISMATCH',before:'username: params.username,',after:'id: params.username,'},
+  {id:'missing-user-check',code:'OUTPUT_MISMATCH',before:"\tinvariantResponse(user, 'User not found', { status: 404 })\n",after:''},
+  {id:'returned-field',code:'OUTPUT_MISMATCH',before:'return { user, userJoinedDisplay:',after:'return { userJoinedDisplay:'},
+  {id:'refactor',code:null,before:'return { user, userJoinedDisplay: user.createdAt.toLocaleDateString() }',after:'const { createdAt } = user\n\tconst joined = createdAt.toLocaleDateString()\n\treturn { userJoinedDisplay: joined, user }'},
+].map(Object.freeze));
+/**
+ * Edits of the pinned authentication and search callables, like LOADER_EDITS.
+ * They are ordered so that the last one, which must pass, ends the stage.
+ */
+export const AUTH_EDITS=Object.freeze([
+  {id:'login-guard',callable:'app/routes/_auth/login.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:'\tawait requireAnonymous(request)\n\treturn {}\n',after:'\treturn {}\n'},
+  {id:'logout-target',callable:'app/routes/_auth/logout.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:"return redirect('/')",after:"return redirect('/login')"},
+  {id:'optional-user-check',callable:'app/utils/user.ts#useOptionalUser',code:'OUTPUT_MISMATCH',before:'if (!data || !isUser(data.user)) {',after:'if (!data || isUser(data.user)) {'},
+  {id:'search-term',callable:'app/routes/users/index.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:"`%${searchTerm ?? ''}%`",after:"`${searchTerm ?? ''}%`"},
+  {id:'empty-search-check',callable:'app/routes/users/index.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:"if (searchTerm === '') {",after:"if (searchTerm !== '') {"},
+  {id:'search-refactor',callable:'app/routes/users/index.tsx#loader',code:null,before:"return { status: 'idle', users } as const",after:"const result = { users, status: 'idle' } as const\n\treturn result"},
+].map(Object.freeze));
+export function editEpicLoader(source,edit){
+  if(source.split(edit.before).length!==2)throw new Error('PILOT_LOADER_SOURCE_CHANGED');
+  return source.replace(edit.before,()=>edit.after);
+}
+
 const FLIPPED_OPERATORS=new Map([['===','!=='],['!==','==='],['==','!='],['!=','=='],['<','>='],['>=','<'],['>','<='],['<=','>'],['&&','||'],['||','&&']]);
 /**
  * Bounded logic mutants of the selected callable, one change each, in syntax
  * tree order: a flipped comparison or logical operator, swapped conditional
- * branches, a changed string or numeric literal. Parameter defaults, property
+ * branches, a changed string or numeric literal, an argument added to a call of
+ * one of the `declared` external names. Parameter defaults, property
  * keys, module specifiers, type positions and nested named functions (separate
  * capture units) are left alone.
  * Returns an empty list for a callable without mutable logic, and undefined
  * when the locator names no function.
  */
-export function generateLogicMutants(source, locator, ts) {
+export function generateLogicMutants(source, locator, ts, declared=[]) {
   const {file,target}=findCallable(source,locator,ts);
   if(!target)return undefined;
   const mutants=[];
@@ -71,6 +96,8 @@ export function generateLogicMutants(source, locator, ts) {
   const named=node=>ts.isPropertyAssignment(node)||ts.isShorthandPropertyAssignment(node)||ts.isMethodDeclaration(node)||ts.isPropertyDeclaration(node)||ts.isEnumMember(node)||ts.isComputedPropertyName(node);
   const propertyKey=node=>!!node.parent&&named(node.parent)&&(ts.isComputedPropertyName(node.parent)||node.parent.name===node);
   const moduleSpecifier=node=>!!node.parent&&ts.isCallExpression(node.parent)&&node.parent.arguments[0]===node&&(node.parent.expression.kind===ts.SyntaxKind.ImportKeyword||(ts.isIdentifier(node.parent.expression)&&node.parent.expression.text==='require'));
+  /** A declared name, or a static member chain on one. */
+  const declaredRoot=node=>ts.isPropertyAccessExpression(node)?declaredRoot(node.expression):ts.isIdentifier(node)&&declared.includes(node.text);
   function visit(node){
     // Types are erased before verify runs; a nested named function is its own capture unit.
     if(ts.isTypeNode(node)||(node!==target&&ts.isFunctionLike(node)&&callableName(node,ts)))return;
@@ -93,6 +120,8 @@ export function generateLogicMutants(source, locator, ts) {
       if(node.text)replace(node,'string',raw,`${raw.slice(0,-close)}_mutant${raw.slice(-close)}`);
     }else if(ts.isNumericLiteral(node)&&!propertyKey(node)){
       const raw=text(node);replace(node,'number',raw,`(${raw} + 1)`);
+    }else if(ts.isCallExpression(node)&&declaredRoot(node.expression)){
+      const raw=text(node);replace(node,'argument',raw,`${raw.slice(0,-1)}${node.arguments.length?', ':''}'_mutant')`);
     }
     ts.forEachChild(node,visit);
   }

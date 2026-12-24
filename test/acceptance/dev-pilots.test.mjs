@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
-import { validatePilotReport, parseScan, PILOTS, stagesFor } from '../../scripts/pilot-dev-manifest.mjs';
-import { seedReturnRegression, attachEpicMiddlewareHost, generateLogicMutants } from '../../scripts/pilot-dev-edit.mjs';
+import { validatePilotReport, parseScan, PILOTS, externalsFor, stagesFor, workflowsFor } from '../../scripts/pilot-dev-manifest.mjs';
+import { seedReturnRegression, attachEpicMiddlewareHost, AUTH_EDITS, editEpicLoader, generateLogicMutants, LOADER_EDITS } from '../../scripts/pilot-dev-edit.mjs';
 import { checkBudget } from '../../scripts/bench-dev.mjs';
 import { compareBrowserLatency } from '../../scripts/bench-dev-browser.mjs';
 const report=async phase=>JSON.parse(await readFile(new URL(`../../docs/pilots/${phase}.json`,import.meta.url),'utf8'));
@@ -18,7 +18,7 @@ function passedEpicReport(){
     packageManager:{name:pin.manager,version:pin.managerVersion},source:{verifiedRevision:pin.revision,packageJsonSha256:digest,lockfile:pin.lockfile,lockfileSha256:digest,packageJsonAfterSha256:digest,lockfileAfterSha256:digest},installedReplaylockSha256:digest,
     stages,counts:{eligibleNode:1,eligibleBrowser:1,excludedNode:0,excludedBrowser:0,observations:4,candidates:4,accepted:4,replayed:4,refactorSurvived:4,regressionsDetected:1,mutantsApplied:null,mutantsDetected:null},commands,
     scanOutput:'Scanned node: 1 eligible, 0 skipped findings\nSCAN_ELIGIBLE node x\nScanned browser: 1 eligible, 0 skipped findings\nSCAN_ELIGIBLE browser x\n',
-    workflows:pin.workflows.map(id=>({id,status:'passed',assertion:'synthetic'})),blocker:null,offline:true,regressionCodes:['OUTPUT_MISMATCH'],mutation:null,
+    workflows:workflowsFor(pin,2).map(id=>({id,status:'passed',assertion:'synthetic'})),blocker:null,offline:true,regressionCodes:['OUTPUT_MISMATCH'],mutation:null,
   }]};
 }
 test('pilot host integration preserves application logic and rejects changed source',()=>{
@@ -47,6 +47,34 @@ test('committed Epic mutation evidence measures every accepted callable against 
     ['app/routes/_marketing/index.tsx#meta',2,1,1],['app/utils/misc.tsx#getUserImgSrc',2,3,2],['app/utils/user.ts#isUser',2,6,2],
   ]);
   assert.equal(epic.mutation.callables.reduce((sum,entry)=>sum+entry.cases,0),epic.counts.accepted,'every accepted case belongs to a measured callable');
+});
+test('committed Epic declared-call evidence protects useIsPending during a form navigation',async()=>{
+  const evidence=validatePilotReport(await report('epic-external-2026-12-23'),{requireBoth:false});
+  const [epic]=evidence.pilots,name='app/utils/misc.tsx#useIsPending';
+  assert.equal(evidence.schemaVersion,3);assert.equal(epic.status,'passed');assert.equal(epic.humanReviewMs,null);
+  assert.deepEqual(epic.externals.cases.map(entry=>[entry.callable,entry.environment,entry.pending,entry.completion.value.value]),[[name,'node',false,false],[name,'node',false,false],[name,'browser',true,true],[name,'browser',false,false]]);
+  assert.equal(epic.counts.passThrough,0);
+  const {mutants}=epic.mutation.callables.find(entry=>entry.callable===name);
+  assert.deepEqual(mutants.filter(mutant=>mutant.kind==='argument').map(mutant=>mutant.codes),[['EFFECT_TRACE_MISMATCH'],['EFFECT_TRACE_MISMATCH']]);
+  assert.deepEqual(mutants.find(mutant=>mutant.line===159&&mutant.kind==='comparison').codes,['OUTPUT_MISMATCH']);
+});
+test('committed Epic loader evidence replays both cases without the database and detects every pinned edit',async()=>{
+  const evidence=validatePilotReport(await report('epic-loader-2026-12-23'),{requireBoth:false}),[epic]=evidence.pilots;
+  assert.equal(evidence.schemaVersion,4);assert.equal(epic.status,'passed');assert.equal(epic.humanReviewMs,null);
+  assert.deepEqual([epic.counts.eligibleNode,epic.counts.eligibleBrowser,epic.counts.accepted,epic.counts.replayed],[26,26,19,19]);
+  assert.deepEqual(epic.loader.cases.map(({kind,status,localeRead})=>[kind,status,localeRead]).sort(),[['return',undefined,true],['throw',404,false]]);
+  assert.deepEqual(epic.loader.edits.map(entry=>entry.codes),[['EFFECT_TRACE_MISMATCH'],['OUTPUT_MISMATCH'],['OUTPUT_MISMATCH'],[]]);
+  const loader=epic.mutation.callables.find(entry=>entry.callable===epic.loader.callable);assert.deepEqual([loader.detected,loader.applied],[3,3]);
+});
+test('committed Epic authentication evidence records no session cookie and detects every pinned edit',async()=>{
+  const evidence=validatePilotReport(await report('epic-auth-2026-12-24'),{requireBoth:false}),[epic]=evidence.pilots;
+  assert.equal(evidence.schemaVersion,5);assert.equal(epic.status,'passed');assert.equal(epic.humanReviewMs,null);
+  assert.deepEqual([epic.counts.eligibleNode,epic.counts.eligibleBrowser,epic.counts.accepted,epic.counts.replayed,epic.counts.refactorSurvived],[42,28,47,47,47]);
+  assert.ok(epic.auth.cookies.valuesSearched>0&&epic.auth.cookies.filesSearched>epic.counts.accepted);
+  assert.deepEqual([epic.auth.cookies.valueMatches,epic.auth.cookies.fieldMatches,epic.auth.signedInCases],[0,0,1]);
+  assert.deepEqual(epic.auth.edits.map(({id,codes})=>[id,...codes]),[['login-guard','EFFECT_TRACE_MISMATCH'],['logout-target','EFFECT_TRACE_MISMATCH'],['optional-user-check','OUTPUT_MISMATCH'],['search-term','EFFECT_TRACE_MISMATCH'],['empty-search-check','EFFECT_TRACE_MISMATCH'],['search-refactor']]);
+  const recorded=new Set(epic.externals.cases.map(entry=>`${entry.environment} ${entry.callable}`));
+  for(const target of ['node app/routes/users/index.tsx#loader','node app/routes/_auth/login.tsx#loader','node app/routes/_auth/logout.tsx#loader','browser app/utils/user.ts#useOptionalUser','browser app/utils/user.ts#useUser'])assert.ok(recorded.has(target),target);
 });
 test('schema 2 evidence records per-callable mutation results and rejects claims its commands do not support',async()=>{
   const v1=await report('baseline');
@@ -127,6 +155,89 @@ test('logic mutants each flip one operator, branch or literal of the chosen call
   // A callable without mutable logic yields nothing rather than a pass.
   assert.deepEqual(generateLogicMutants('export const identity=(value)=>value;',{module:'m.ts',namePath:['identity']},ts),[]);
   assert.equal(generateLogicMutants(source,{module:'source.ts',namePath:['missing']},ts),undefined);
+});
+test('argument mutants change only calls of declared externals',()=>{
+  const source="export function pending(id){const route=useFormAction();const nav=useNavigation(id);return other(nav)===route;}";
+  const mutants=generateLogicMutants(source,{module:'m.ts',namePath:['pending']},ts,['useFormAction','useNavigation']).filter(mutant=>mutant.kind==='argument');
+  assert.deepEqual(mutants.map(mutant=>mutant.after),["useFormAction('_mutant')","useNavigation(id, '_mutant')"]);
+});
+test('schema 3 evidence requires an accepted case recorded during a navigation',()=>{
+  const report=passedEpicReport(),pilot=report.pilots[0],pin=PILOTS.find(item=>item.id==='epic-stack');
+  report.schemaVersion=3;pilot.workflows=workflowsFor(pin,3).map(id=>({id,status:'passed',assertion:'synthetic'}));
+  pilot.commands.push(command(90,1));pilot.stages.mutation={status:'passed',commandId:90};
+  const callable='app/utils/misc.tsx#useIsPending';
+  pilot.mutation={limit:12,callables:[{callable,cases:4,generated:1,applied:1,detected:1,mutants:[{kind:'argument',line:1,column:1,before:'useFormAction()',after:"useFormAction('_mutant')",commandId:90,detected:true,codes:['EFFECT_TRACE_MISMATCH']}]}]};
+  Object.assign(pilot.counts,{mutantsApplied:1,mutantsDetected:1,passThrough:0});
+  pilot.externals={declared:externalsFor(pin,3),cases:[{callable,caseId:'a',environment:'browser',operations:['external:react-router#useNavigation'],pending:true,passThrough:false}]};
+  assert.equal(validatePilotReport(report,{requireBoth:false}).schemaVersion,3);
+  for(const [name,mutate] of [
+    ['idle-only cases',p=>{p.externals.cases[0].pending=false;}],
+    ['an operation outside the declarations',p=>{p.externals.cases[0].operations=['external:react-router#useSubmit'];}],
+    ['pass-through count',p=>{p.counts.passThrough=1;}],
+    ['missing pending workflow',p=>{p.workflows=p.workflows.filter(item=>item.id!=='pending-user-search');}],
+    ['argument mutant without a trace mismatch',p=>{p.mutation.callables[0].mutants[0].codes=['OUTPUT_MISMATCH'];}],
+  ]){const copy=structuredClone(report);mutate(copy.pilots[0]);assert.throws(()=>validatePilotReport(copy,{requireBoth:false}),name);}
+});
+/** A synthetic Epic pilot that also passed the loader stage. */
+function passedLoaderReport(){
+  const report=passedEpicReport(),pilot=report.pilots[0],pin=PILOTS.find(item=>item.id==='epic-stack');
+  report.schemaVersion=4;pilot.workflows=workflowsFor(pin,4).map(id=>({id,status:'passed',assertion:'synthetic'}));
+  pilot.commands.push(command(90,1),...LOADER_EDITS.map((edit,index)=>command(100+index,edit.code?1:0)));
+  pilot.stages.mutation={status:'passed',commandId:90};pilot.stages.loaderEdits={status:'passed',commandId:100+LOADER_EDITS.length-1};
+  pilot.mutation={limit:12,callables:[{callable:pin.loader,cases:4,generated:1,applied:1,detected:1,mutants:[{kind:'argument',line:1,column:1,before:'a()',after:"a('_mutant')",commandId:90,detected:true,codes:['EFFECT_TRACE_MISMATCH']}]}]};
+  Object.assign(pilot.counts,{mutantsApplied:1,mutantsDetected:1,passThrough:0});
+  const loaderCase=(caseId,pending=false)=>({callable:pin.loader,caseId,environment:'node',operations:['external:#app/utils/db.server.ts#prisma.user.findFirst'],pending,passThrough:false});
+  pilot.externals={declared:externalsFor(pin,4),cases:[loaderCase('found'),loaderCase('missing'),{...loaderCase('hook',true),callable:'app/utils/misc.tsx#useIsPending',operations:['external:react-router#useNavigation']}]};
+  pilot.loader={callable:pin.loader,cases:[{caseId:'found',kind:'return',localeRead:true},{caseId:'missing',kind:'throw',status:404}],databaseAbsent:true,databaseModuleReplaced:true,edits:LOADER_EDITS.map((edit,index)=>({id:edit.id,commandId:100+index,codes:edit.code?[edit.code]:[]}))};
+  return report;
+}
+test('schema 4 evidence requires both loader cases, no database, and every pinned edit with its own result',()=>{
+  const report=passedLoaderReport();
+  assert.equal(validatePilotReport(report,{requireBoth:false}).schemaVersion,4);
+  for(const [name,mutate] of [
+    ['no thrown case',p=>{p.loader.cases.pop();}],
+    ['a thrown case that is not a 404',p=>{p.loader.cases[1].status=500;}],
+    ['no recorded locale read',p=>{p.loader.cases[0].localeRead=false;}],
+    ['a loader case nobody accepted',p=>{p.loader.cases[0].caseId='other';}],
+    ['a database file present during replay',p=>{p.loader.databaseAbsent=false;}],
+    ['a loadable database module',p=>{p.loader.databaseModuleReplaced=false;}],
+    ['a skipped edit',p=>{p.loader.edits.shift();}],
+    ['an undetected edit',p=>{p.commands.find(item=>item.id===100).exitCode=0;}],
+    ['a failing refactor',p=>{p.commands.at(-1).exitCode=1;}],
+    ['the wrong mismatch',p=>{p.loader.edits[0].codes=['OUTPUT_MISMATCH'];}],
+    ['no loader stage',p=>{delete p.stages.loaderEdits;}],
+    ['missing workflow',p=>{p.workflows=p.workflows.filter(item=>item.id!=='missing-user-profile');}],
+    ['schema 3 with schema 4 declarations',(p,r)=>{r.schemaVersion=3;}],
+  ]){const copy=structuredClone(report);mutate(copy.pilots[0],copy);assert.throws(()=>validatePilotReport(copy,{requireBoth:false}),name);}
+  assert.throws(()=>editEpicLoader('export async function loader() {}',LOADER_EDITS[0]),/PILOT_LOADER_SOURCE_CHANGED/);
+  const mutants=generateLogicMutants('export async function load(id){return await db.user.find(id)??other.user.find(id);}',{module:'m.ts',namePath:['load']},ts,['db']).filter(mutant=>mutant.kind==='argument');
+  assert.deepEqual(mutants.map(mutant=>mutant.after),["db.user.find(id, '_mutant')"]);
+});
+test('schema 5 evidence requires a session, a cookie search that found nothing, and every pinned authentication edit',()=>{
+  const report=passedLoaderReport(),pilot=report.pilots[0],pin=PILOTS.find(item=>item.id==='epic-stack');
+  report.schemaVersion=5;pilot.workflows=workflowsFor(pin,5).map(id=>({id,status:'passed',assertion:'synthetic'}));
+  pilot.commands.push(...AUTH_EDITS.map((edit,index)=>command(200+index,edit.code?1:0)));
+  pilot.stages.authEdits={status:'passed',commandId:200+AUTH_EDITS.length-1};
+  pilot.externals.declared=externalsFor(pin,5);
+  pilot.externals.cases.push({callable:pin.signedIn,caseId:'signed-in',environment:'node',operations:['external:#app/utils/auth.server.ts#requireAnonymous'],pending:false,passThrough:true,completion:{kind:'throw',value:{kind:'response'}}});
+  pilot.counts.passThrough=1;
+  pilot.auth={cookies:{valuesSearched:3,filesSearched:9,valueMatches:0,fieldMatches:0},signedInCases:1,edits:AUTH_EDITS.map((edit,index)=>({id:edit.id,commandId:200+index,codes:edit.code?[edit.code]:[]}))};
+  assert.equal(validatePilotReport(report,{requireBoth:false}).schemaVersion,5);
+  for(const [name,mutate] of [
+    ['a recorded cookie value',p=>{p.auth.cookies.valueMatches=1;}],
+    ['a recorded cookie field',p=>{p.auth.cookies.fieldMatches=1;}],
+    ['no cookie to search for',p=>{p.auth.cookies.valuesSearched=0;}],
+    ['fewer files than candidates',p=>{p.auth.cookies.filesSearched=3;}],
+    ['a cookie value in the report',p=>{p.auth.cookies.values=['secret'];}],
+    ['no signed-in case',p=>{p.auth.signedInCases=0;p.externals.cases.pop();p.counts.passThrough=0;}],
+    ['a signed-in case nobody accepted',p=>{p.externals.cases.at(-1).completion.kind='return';}],
+    ['a skipped edit',p=>{p.auth.edits.shift();}],
+    ['an undetected edit',p=>{p.commands.find(item=>item.id===200).exitCode=0;}],
+    ['the wrong mismatch',p=>{p.auth.edits[0].codes=['OUTPUT_MISMATCH'];}],
+    ['no authentication stage',p=>{delete p.stages.authEdits;}],
+    ['missing workflow',p=>{p.workflows=p.workflows.filter(item=>item.id!=='seeded-user-login');}],
+    ['schema 4 with schema 5 declarations',(p,r)=>{r.schemaVersion=4;}],
+  ]){const copy=structuredClone(report);mutate(copy.pilots[0],copy);assert.throws(()=>validatePilotReport(copy,{requireBoth:false}),name);}
 });
 test('timing budget oracle requires complete pairs and fails a known slow control without running timings in correctness CI',()=>{
   const fixture={schemaVersion:1,pairs:5,baseline:{sha256:'a'.repeat(64)},final:{sha256:'b'.repeat(64)},runs:[]};

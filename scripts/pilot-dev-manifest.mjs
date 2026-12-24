@@ -1,20 +1,36 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { AUTH_EDITS, LOADER_EDITS } from "./pilot-dev-edit.mjs";
 
 export const BASELINE_SHA256 = "54ef6aa5b986788844f9c6377a4fdd0b48bdccb1937600537f76ab5ec9801627";
 export const PILOTS = Object.freeze([
   Object.freeze({ id: "homer", repository: "https://github.com/bastienwirtz/homer.git", revision: "daa017dfe1ea8d0875697aede091319b6134bb4b", realm: "browser", manager: "pnpm", managerVersion: "11.9.0", lockfile: "pnpm-lock.yaml", config: "vite.config.js", workflows: ["bundled-dashboard", "service-filter", "local-dummy-service"] }),
-  Object.freeze({ id: "epic-stack", repository: "https://github.com/epicweb-dev/epic-stack.git", revision: "8473afd804b66dba6a23f317908dc35d1535e90d", realm: "node", manager: "npm", managerVersion: "11.5.2", lockfile: "package-lock.json", config: "vite.config.ts", workflows: ["seeded-user-search", "missing-user-search", "profile-navigation", "notes-navigation"] }),
+  Object.freeze({ id: "epic-stack", repository: "https://github.com/epicweb-dev/epic-stack.git", revision: "8473afd804b66dba6a23f317908dc35d1535e90d", realm: "node", manager: "npm", managerVersion: "11.5.2", lockfile: "package-lock.json", config: "vite.config.ts", workflows: ["seeded-user-search", "missing-user-search", "profile-navigation", "notes-navigation", "pending-user-search", "missing-user-profile", "empty-user-search", "signed-out-login-page", "seeded-user-login", "signed-in-login-page", "seeded-user-logout", "logout-page"],
+    external: ["react-router#useFormAction", "react-router#useNavigation"], loaderExternal: ["#app/utils/db.server.ts#prisma", "@sentry/react-router#captureException"],
+    authExternal: ["react-router#redirect", "react-router#useRouteLoaderData", "@prisma/client/sql#searchUsers", "#app/utils/auth.server.ts#requireAnonymous", "#app/routes/_auth/login.server.ts#handleNewSession", "@paralleldrive/cuid2#createId"], signedIn: "app/routes/_auth/login.tsx#loader",
+    trusted: [{ package: "@epic-web/invariant", exports: [{ export: "invariantResponse", versions: "^1.0.0" }] }],
+    loader: "app/routes/users/$username/index.tsx#loader", database: "prisma/data.db", databaseModule: "app/utils/db.server.ts" }),
 ]);
 export const STAGES = ["checkout", "install", "scan", "record", "workload", "review", "offlineReplay", "refactorReplay", "regression"];
 export const COUNT_KEYS = ["eligibleNode", "eligibleBrowser", "excludedNode", "excludedBrowser", "observations", "candidates", "accepted", "replayed", "refactorSurvived", "regressionsDetected"];
-/** Schema 2 adds a mutation stage after regression: bounded logic mutants per accepted callable, each verified alone. */
-export const PILOT_SCHEMA_VERSION = 2;
+/**
+ * Schema 2 adds a mutation stage after regression: bounded logic mutants per accepted callable, each verified alone.
+ * Schema 3 adds declared external calls: the pending search workflow, argument mutants of declared calls, and the
+ * accepted cases that depend on a declaration.
+ * Schema 4 adds the database-backed profile loader: replay runs with the database file deleted and its module
+ * replaced by one that throws, and the loader's cases are verified against pinned edits.
+ * Schema 5 adds authenticated requests: a seeded login and logout, a search of every file ReplayLock wrote for the
+ * session's cookie values, and pinned edits of the authentication and search callables.
+ */
+export const PILOT_SCHEMA_VERSION = 5;
 export const MUTANT_LIMIT = 12;
-export const MUTANT_KINDS = ["comparison", "logical", "branch", "string", "number"];
+export const MUTANT_KINDS = ["comparison", "logical", "branch", "string", "number", "argument"];
 export const MISMATCH_CODES = ["OUTPUT_MISMATCH", "TRACE_MISMATCH", "EFFECT_TRACE_MISMATCH"];
-export const stagesFor = schemaVersion => schemaVersion >= 2 ? [...STAGES, "mutation"] : STAGES;
-export const countKeysFor = schemaVersion => schemaVersion >= 2 ? [...COUNT_KEYS, "mutantsApplied", "mutantsDetected"] : COUNT_KEYS;
+export const stagesFor = (schemaVersion, pin) => [...STAGES, ...(schemaVersion >= 4 && pin?.loader ? ["loaderEdits"] : []), ...(schemaVersion >= 5 && pin?.authExternal ? ["authEdits"] : []), ...(schemaVersion >= 2 ? ["mutation"] : [])];
+export const countKeysFor = schemaVersion => [...COUNT_KEYS, ...(schemaVersion >= 2 ? ["mutantsApplied", "mutantsDetected"] : []), ...(schemaVersion >= 3 ? ["passThrough"] : [])];
+const AUTH_WORKFLOWS = ["empty-user-search", "signed-out-login-page", "seeded-user-login", "signed-in-login-page", "seeded-user-logout", "logout-page"];
+export const workflowsFor = (pin, schemaVersion) => pin.workflows.filter(id => (schemaVersion >= 3 || id !== "pending-user-search") && (schemaVersion >= 4 || id !== "missing-user-profile") && (schemaVersion >= 5 || !AUTH_WORKFLOWS.includes(id)));
+export const externalsFor = (pin, schemaVersion) => [...(pin.external ?? []), ...(schemaVersion >= 4 ? pin.loaderExternal ?? [] : []), ...(schemaVersion >= 5 ? pin.authExternal ?? [] : [])];
 export const sha256 = value => createHash("sha256").update(value).digest("hex");
 
 /** Read the public CLI output, checking its summary against actual finding rows. */
@@ -41,8 +57,8 @@ const time = (value, label) => { text(value, label); assert.ok(Number.isFinite(D
 /** Validate evidence relationships, never infer capture success from a runner's exit 0. */
 export function validatePilotReport(report, { requireBoth = true } = {}) {
   object(report, "report");
-  assert.ok([1, PILOT_SCHEMA_VERSION].includes(report.schemaVersion), "unsupported pilot schema");
-  const stages = stagesFor(report.schemaVersion), countKeys = countKeysFor(report.schemaVersion);
+  assert.ok([1, 2, 3, 4, PILOT_SCHEMA_VERSION].includes(report.schemaVersion), "unsupported pilot schema");
+  const countKeys = countKeysFor(report.schemaVersion);
   assert.ok(["baseline", "final"].includes(report.phase), "invalid phase");
   time(report.generatedAt, "generatedAt");
   digest(report.runnerSha256, "runnerSha256");
@@ -60,6 +76,7 @@ export function validatePilotReport(report, { requireBoth = true } = {}) {
     const pin = PILOTS.find(item => item.id === pilot.id);
     assert.ok(pin && !ids.has(pilot.id), "unknown or duplicate pilot");
     ids.add(pilot.id);
+    const stages = stagesFor(report.schemaVersion, pin);
     assert.equal(pilot.repository, pin.repository, "repository must be the pinned public application");
     assert.equal(pilot.revision, pin.revision, "revision drift");
     assert.equal(pilot.realm, pin.realm, "incorrect realm");
@@ -126,11 +143,11 @@ export function validatePilotReport(report, { requireBoth = true } = {}) {
     assert.ok(Array.isArray(pilot.workflows), "missing workflow observations");
     const workflowIds = new Set();
     for (const workflow of pilot.workflows) {
-      assert.ok(pin.workflows.includes(workflow.id) && !workflowIds.has(workflow.id), "unknown or duplicate workflow");
+      assert.ok(workflowsFor(pin, report.schemaVersion).includes(workflow.id) && !workflowIds.has(workflow.id), "unknown or duplicate workflow");
       workflowIds.add(workflow.id); assert.equal(workflow.status, "passed", "only completed workflow observations may be listed");
       text(workflow.assertion, "workflow assertion");
     }
-    if (pilot.stages.workload.status === "passed") assert.deepEqual([...workflowIds].sort(), [...pin.workflows].sort(), "incomplete application workflow");
+    if (pilot.stages.workload.status === "passed") assert.deepEqual([...workflowIds].sort(), workflowsFor(pin, report.schemaVersion).sort(), "incomplete application workflow");
     if (pilot.stages.record.status !== "passed") {
       for (const key of ["observations", "candidates"]) assert.ok(pilot.counts[key] === null || pilot.counts[key] === 0, "failed capture claimed observations");
     }
@@ -142,6 +159,9 @@ export function validatePilotReport(report, { requireBoth = true } = {}) {
     if (pilot.counts.replayed !== null) assert.ok(pilot.counts.replayed <= (pilot.counts.accepted ?? 0), "replayed more than accepted");
     if (pilot.counts.refactorSurvived !== null) assert.ok(pilot.counts.refactorSurvived <= (pilot.counts.replayed ?? 0), "refactor count exceeds replay");
     if (report.schemaVersion >= 2) validateMutation(pilot, commands);
+    if (report.schemaVersion >= 3) validateExternals(pilot, externalsFor(pin, report.schemaVersion));
+    if (report.schemaVersion >= 4) validateLoader(pilot, pin, commands);
+    if (report.schemaVersion >= 5) validateAuth(pilot, pin, commands);
     if (pilot.status === "passed") {
       assert.equal(pilot.blocker, null, "passing pilot has blocker");
       for (const stage of stages) assert.equal(pilot.stages[stage].status, "passed", `passing pilot did not complete ${stage}`);
@@ -159,6 +179,84 @@ export function validatePilotReport(report, { requireBoth = true } = {}) {
   }
   if (requireBoth) assert.deepEqual([...ids].sort(), PILOTS.map(pilot => pilot.id).sort(), "both public pilots are required");
   return report;
+}
+
+/**
+ * Declared-call evidence: each accepted case that depends on a declaration, with
+ * whether it was recorded mid-navigation and whether it only restates a recorded
+ * result. A passing pilot with declarations needs a pending case: an idle one
+ * cannot show that pending-state logic is protected.
+ */
+function validateExternals(pilot, declared) {
+  if (pilot.stages.review.status !== "passed") {
+    assert.equal(pilot.externals, null, "unreviewed pilot claimed declared-call cases");
+    assert.equal(pilot.counts.passThrough, null, "unreviewed pilot claimed pass-through cases");
+    return;
+  }
+  object(pilot.externals, "externals");
+  assert.deepEqual(pilot.externals.declared, declared, "declarations must be the pinned ones");
+  assert.ok(Array.isArray(pilot.externals.cases) && pilot.externals.cases.length <= pilot.counts.accepted, "invalid declared-call cases");
+  const ids = new Set();
+  for (const entry of pilot.externals.cases) {
+    object(entry, "declared-call case"); text(entry.callable, "declared-call callable"); text(entry.caseId, "declared-call case id");
+    assert.ok(!ids.has(entry.caseId), "duplicate declared-call case"); ids.add(entry.caseId);
+    assert.ok(["node", "browser"].includes(entry.environment), "invalid declared-call environment");
+    assert.ok(Array.isArray(entry.operations) && entry.operations.length > 0 && entry.operations.every(operation => pilot.externals.declared.some(declaration => operation === `external:${declaration}` || operation.startsWith(`external:${declaration}.`))), "undeclared operation");
+    for (const key of ["pending", "passThrough"]) assert.equal(typeof entry[key], "boolean", `${key} must be boolean`);
+  }
+  assert.equal(pilot.counts.passThrough, pilot.externals.cases.filter(entry => entry.passThrough).length, "pass-through count disagrees with cases");
+  if (pilot.status === "passed" && declared.length) assert.ok(pilot.externals.cases.some(entry => entry.pending), "no accepted case was recorded during a navigation");
+  for (const entry of pilot.mutation?.callables ?? []) for (const mutant of entry.mutants) {
+    if (mutant.kind === "argument") assert.ok(!mutant.detected || mutant.codes.some(code => code.endsWith("TRACE_MISMATCH")), "a changed declared-call argument must fail as a trace mismatch");
+  }
+}
+
+/**
+ * Database-backed loader evidence: a returned and a thrown 404 case, both
+ * replayed without the database, and every pinned edit with its expected result.
+ */
+function validateLoader(pilot, pin, commands) {
+  if (pilot.stages.loaderEdits?.status !== "passed") { assert.equal(pilot.loader, null, "unperformed loader stage claimed results"); return; }
+  object(pilot.loader, "loader");
+  assert.equal(pilot.loader.callable, pin.loader, "wrong loader");
+  assert.deepEqual(pilot.loader.cases.map(entry => entry.kind).sort(), ["return", "throw"], "loader needs one returned and one thrown case");
+  assert.equal(pilot.loader.cases.find(entry => entry.kind === "throw").status, 404, "the missing user must be a 404 Response");
+  for (const entry of pilot.loader.cases) assert.ok(pilot.externals.cases.some(item => item.caseId === entry.caseId && item.callable === pin.loader && item.environment === "node"), "loader case was not accepted");
+  assert.equal(pilot.loader.cases.find(entry => entry.kind === "return").localeRead, true, "the joined date must be a recorded locale read");
+  assert.equal(pilot.loader.databaseAbsent, true, "the database file existed during replay");
+  assert.equal(pilot.loader.databaseModuleReplaced, true, "the database module could have loaded");
+  assert.deepEqual(pilot.loader.edits.map(entry => entry.id), LOADER_EDITS.map(entry => entry.id), "every pinned edit must run");
+  for (const [index, entry] of pilot.loader.edits.entries()) {
+    const command = commands.get(entry.commandId), expected = LOADER_EDITS[index].code; assert.ok(command, "missing command evidence for loader edit");
+    assert.equal(command.exitCode, expected ? 1 : 0, `${entry.id} edit had the wrong result`);
+    assert.ok(expected ? entry.codes.includes(expected) : entry.codes.length === 0, `${entry.id} edit reported the wrong mismatch`);
+  }
+  assert.equal(new Set(pilot.loader.edits.map(entry => entry.commandId)).size, LOADER_EDITS.length, "each loader edit must be its own command");
+}
+
+/**
+ * Authenticated-request evidence. The search for cookie values proves something
+ * only if the journey had a session and a case came from a request carrying it.
+ */
+function validateAuth(pilot, pin, commands) {
+  if (pilot.stages.authEdits?.status !== "passed") { assert.equal(pilot.auth, null, "unperformed authentication stage claimed results"); return; }
+  object(pilot.auth, "auth");
+  assert.deepEqual(Object.keys(pilot.auth).sort(), ["cookies", "edits", "signedInCases"], "authentication evidence holds counts and edits only");
+  const { cookies, signedInCases, edits } = pilot.auth;
+  assert.deepEqual(Object.keys(cookies).sort(), ["fieldMatches", "filesSearched", "valueMatches", "valuesSearched"], "cookie evidence must be counts");
+  for (const key of Object.keys(cookies)) count(cookies[key], key);
+  assert.ok(cookies.valuesSearched > 0, "no session cookie value was searched for");
+  assert.ok(cookies.filesSearched >= pilot.counts.candidates, "not every case file was searched");
+  assert.equal(cookies.valueMatches, 0, "a cookie value was recorded"); assert.equal(cookies.fieldMatches, 0, "a cookie or authorization field was recorded");
+  count(signedInCases, "signed-in cases"); assert.ok(signedInCases > 0, "no accepted case came from a request with a session");
+  assert.ok(pilot.externals.cases.filter(entry => entry.callable === pin.signedIn && entry.completion.kind === "throw" && entry.completion.value.kind === "response").length === signedInCases, "signed-in cases disagree with the accepted ones");
+  assert.deepEqual(edits.map(entry => entry.id), AUTH_EDITS.map(entry => entry.id), "every pinned authentication edit must run");
+  for (const [index, entry] of edits.entries()) {
+    const command = commands.get(entry.commandId), expected = AUTH_EDITS[index].code; assert.ok(command, "missing command evidence for authentication edit");
+    assert.equal(command.exitCode, expected ? 1 : 0, `${entry.id} edit had the wrong result`);
+    assert.ok(expected ? entry.codes.includes(expected) : entry.codes.length === 0, `${entry.id} edit reported the wrong mismatch`);
+  }
+  assert.equal(new Set(edits.map(entry => entry.commandId)).size, AUTH_EDITS.length, "each authentication edit must be its own command");
 }
 
 /**

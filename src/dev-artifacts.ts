@@ -4,16 +4,18 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { stdin, stdout } from "node:process";
 import { types } from "node:util";
-import type { DevBlock, DevCandidate, DevCase, DevEnvironment, DevLocator, DevObservation, DevRetentionPolicy, DevRuntimeProfile, DevValue, TraceEvent } from "./dev-contract.js";
+import type { DevBlock, DevCandidate, DevCase, DevEnvironment, DevLocator, DevObservation, DevRetentionPolicy, DevRuntimeProfile, DevSettled, DevValue, TraceEvent } from "./dev-contract.js";
+import { DEV_LOCALE_METHODS, devExternalDeclaration } from "./dev-contract.js";
 import type { DevRetentionSnapshot } from "./dev-retention.js";
-import { assertDevSafe, validateDevValue } from "./dev-values.js";
+import { assertDevSafe, resolvesDevRequest, validateDevArguments, validateDevCallArguments, validateDevCompletion, validateDevSettlement } from "./dev-values.js";
 import { atomicWrite, formatLeafPath, numberLeafPaths, numberLeafValue } from "./model.js";
 import { parseReviewDecision, parseToleranceEpsilon, parseToleranceSelection } from "./review.js";
 
 export const DEV_ARTIFACT_LIMITS = Object.freeze({ maxBytes: 256 * 1024, maxTraceEvents: 10_000, maxPendingUnique: 1_000, maxProjectUnique: 1_000 });
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const idPattern = /^[a-f0-9]{64}$/;
-const operations = new Set(["Math.random", "crypto.randomUUID", "Date.now", "Date", "new Date", "performance.now", "fetch", "Response.json", "Response.text", "Response.arrayBuffer", "fs.readFileSync", "fs.readFile", "process.env", "import.meta.env"]);
+const operations = new Set(["Math.random", "crypto.randomUUID", "Date.now", "Date", "new Date", "performance.now", "fetch", "Response.json", "Response.text", "Response.arrayBuffer", "fs.readFileSync", "fs.readFile", "process.env", "import.meta.env", ...DEV_LOCALE_METHODS,
+]);
 
 function fail(code = "CASE_SCHEMA_UNSUPPORTED"): never {
   throw Object.assign(new Error(code), { code });
@@ -44,32 +46,41 @@ function environment(value: unknown): DevEnvironment {
   return value;
 }
 
-function valueNode(value: unknown): DevValue {
-  return validateDevValue(value);
+/** Every request and result a call refers to must exist in the same case, before the call. */
+function resolveReferences(node: DevValue, args: DevValue, withheld: ReadonlySet<number>): void {
+  if (node.kind === "argumentReference" && !resolvesDevRequest(args, node.path)) fail();
+  if (node.kind === "resultReference" && !withheld.has(node.call)) fail();
+  if (node.kind === "array") for (const item of node.items) resolveReferences(item, args, withheld);
+  if (node.kind === "record") for (const entry of node.entries) resolveReferences(entry.value, args, withheld);
 }
 
-function traceEvents(value: unknown): TraceEvent[] {
+function traceEvents(value: unknown, callableArguments: DevValue): TraceEvent[] {
   if (!Array.isArray(value)) fail();
   if (value.length > DEV_ARTIFACT_LIMITS.maxTraceEvents) fail("OVERSIZED_OBSERVATION");
   let previousId = -1;
-  const pending = new Set<number>();
+  const pending = new Map<number, string>(), withheld = new Set<number>();
   const events: TraceEvent[] = [];
   for (const entry of value) {
-    const event = record(entry, ["kind", "id"], ["operation", "arguments", "value"]);
+    const event = record(entry, ["kind", "id"], ["operation", "arguments", "value", "settled"]);
     if (!Number.isSafeInteger(event.id) || (event.id as number) < 0) fail();
     const id = event.id as number;
     if (event.kind === "call") {
       record(event, ["kind", "id", "operation", "arguments"]);
-      if (typeof event.operation !== "string" || !operations.has(event.operation) || id !== previousId + 1) fail();
-      const args = valueNode(event.arguments);
+      if (typeof event.operation !== "string" || !(operations.has(event.operation) || devExternalDeclaration(event.operation)) || id !== previousId + 1) fail();
+      const args = validateDevCallArguments(event.arguments, devExternalDeclaration(event.operation) !== undefined);
       if (args.kind !== "array") fail();
+      resolveReferences(args, callableArguments, withheld);
       previousId = id;
-      pending.add(id);
+      pending.set(id, event.operation);
       events.push({ kind: "call", id, operation: event.operation, arguments: args });
     } else {
-      record(event, ["kind", "id", "value"]);
+      record(event, ["kind", "id", "value"], ["settled"]);
+      const operation = pending.get(id), settled = Object.hasOwn(event, "settled");
       if ((event.kind !== "return" && event.kind !== "throw") || !pending.delete(id)) fail();
-      events.push({ kind: event.kind, id, value: valueNode(event.value) });
+      if (settled && ((event.settled !== true && event.settled !== "lazy") || !devExternalDeclaration(operation!))) fail();
+      const result = validateDevSettlement(event.value, devExternalDeclaration(operation!) !== undefined, event.kind === "return" && !settled);
+      if (result.kind === "withheld") withheld.add(id);
+      events.push({ kind: event.kind, id, value: result, ...(settled ? { settled: event.settled as DevSettled } : {}) });
     }
   }
   if (pending.size) fail("INCOMPLETE_OBSERVATION");
@@ -173,6 +184,26 @@ export function createDevCallableId(input: Pick<DevCase, "locator" | "environmen
   return createHash("sha256").update(devArtifactJson({ locator: input.locator, environment: input.environment })).digest("hex");
 }
 
+/** The configured declarations a case's trace depends on. */
+export function devCaseExternals(input: Pick<DevCase, "trace">): string[] {
+  return [...new Set(input.trace.flatMap((event) => (event.kind === "call" && devExternalDeclaration(event.operation)) || []))].sort();
+}
+
+/**
+ * The declared operation whose recorded result this case merely returns, if
+ * any. Such a case restates its recording: it protects the call's arguments
+ * and little else.
+ */
+export function devPassThrough(input: Pick<DevCase, "trace" | "completion">): string | undefined {
+  const calls = new Map<number, string>();
+  const completion = JSON.stringify(input.completion.value);
+  for (const event of input.trace) {
+    if (event.kind === "call") { if (devExternalDeclaration(event.operation)) calls.set(event.id, event.operation); }
+    else if (calls.has(event.id) && event.kind === input.completion.kind && JSON.stringify(event.value) === completion) return calls.get(event.id);
+  }
+  return undefined;
+}
+
 /** Presentation/admission identity only: exact case identities retain every recorded trace value. */
 export function createDevGroupId(input: Pick<DevCase, "locator" | "environment" | "arguments" | "trace">): string {
   const trace = input.trace.map(event => event.kind === "call"
@@ -191,9 +222,9 @@ export function parseDevCase(text: string): DevCase {
   if (input.schemaVersion !== 2 || typeof input.caseId !== "string" || !idPattern.test(input.caseId)) fail();
   const target = locator(input.locator);
   const realm = environment(input.environment);
-  const args = valueNode(input.arguments);
+  const args = validateDevArguments(input.arguments);
   if (args.kind !== "array") fail();
-  const trace = traceEvents(input.trace);
+  const trace = traceEvents(input.trace, args);
   const completion = record(input.completion, ["kind", "value"]);
   if (completion.kind !== "return" && completion.kind !== "throw") fail();
   let comparison: DevCase["comparison"] = "exact";
@@ -204,7 +235,7 @@ export function parseDevCase(text: string): DevCase {
   if (typeof provenance.sourceGraphDigest !== "string" || !digestPattern.test(provenance.sourceGraphDigest) || typeof provenance.lockfileDigest !== "string" || !digestPattern.test(provenance.lockfileDigest) || (provenance.captureStatus !== "complete" && provenance.captureStatus !== "partial")) fail();
   const artifact: DevCase = {
     schemaVersion: 2, caseId: input.caseId, locator: target, environment: realm, arguments: args, trace,
-    completion: { kind: completion.kind, value: valueNode(completion.value) }, comparison,
+    completion: { kind: completion.kind, value: validateDevCompletion(completion.value) }, comparison,
     eligibility: { verdict: "replayable", reasonCodes: [...eligibility.reasonCodes] as string[] },
     provenance: { sourceGraphDigest: provenance.sourceGraphDigest, lockfileDigest: provenance.lockfileDigest, runtimeProfile: profile(provenance.runtimeProfile, realm), captureStatus: provenance.captureStatus },
   };
@@ -231,9 +262,9 @@ export function createDevCandidate(observation: DevObservation, lockfileDigest: 
   // Privacy and shape validation precede hashing or filenames.
   const target = locator(observation.locator);
   const realm = environment(observation.environment);
-  const args = valueNode(observation.arguments);
-  const trace = traceEvents(observation.trace);
-  valueNode(record(observation.completion, ["kind", "value"]).value);
+  const args = validateDevArguments(observation.arguments);
+  const trace = traceEvents(observation.trace, args);
+  validateDevCompletion(record(observation.completion, ["kind", "value"]).value);
   assertDevSafe({ locator: target, generation: observation.generation, sourceGraphDigest: observation.sourceGraphDigest, runtimeProfile });
   const identity = { locator: target, environment: realm, arguments: args, trace };
   const artifact = parseDevCase(devArtifactJson({
@@ -359,17 +390,21 @@ async function jsonFiles(directory: string): Promise<string[]> {
   catch (error) { if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return []; throw error; }
 }
 
+/** The order review presents candidates in: by callable and realm, then by input group. */
+export function sortDevCandidates<T extends Pick<DevCase, "caseId" | "locator" | "environment" | "arguments" | "trace">>(candidates: readonly T[]): T[] {
+  const key = (candidate: T): string => [candidate.locator.module, candidate.locator.namePath.join("."), candidate.locator.kind, candidate.environment, createDevGroupId(candidate), candidate.caseId].join("\0");
+  return candidates.map((candidate) => ({ candidate, key: key(candidate) })).sort((a, b) => a.key.localeCompare(b.key)).map(({ candidate }) => candidate);
+}
+
 /** Batch review never silently replaces a previously accepted oracle. */
 export async function reviewDevCandidates(root: string, decisions?: AsyncIterator<string>): Promise<number> {
   const pendingDirectory = path.join(root, ".replaylock/observations/pending-v2");
-  const candidates = await Promise.all((await jsonFiles(pendingDirectory)).map(async (filename) => {
+  const candidates = sortDevCandidates(await Promise.all((await jsonFiles(pendingDirectory)).map(async (filename) => {
     const candidate = parseDevCandidate(await readFile(path.join(pendingDirectory, filename), "utf8"));
     if (filename !== `${candidate.caseId}.json`) fail("CASE_ID_MISMATCH");
     return candidate;
-  }));
+  })));
   const groupIds = new Map(candidates.map(candidate => [candidate.caseId, createDevGroupId(candidate)]));
-  const reviewKey = (candidate: DevCandidate) => `${candidate.locator.module}\0${candidate.locator.namePath.join(".")}\0${candidate.locator.kind}\0${candidate.environment}\0${groupIds.get(candidate.caseId)}\0${candidate.caseId}`;
-  candidates.sort((a, b) => reviewKey(a).localeCompare(reviewKey(b)));
   const groupCounts = new Map<string, number>();
   for (const id of groupIds.values()) groupCounts.set(id, (groupCounts.get(id) ?? 0) + 1);
   if (!candidates.length) return 0;
@@ -377,6 +412,8 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
   const answers = decisions ?? terminal![Symbol.asyncIterator]();
   const next = async (prompt: string) => { stdout.write(prompt); const answer = await answers.next(); return answer.done ? "" : answer.value; };
   const batch = new Set<string>();
+  // Of the accepted cases that depend on a declared call, how many only restate one.
+  let externalCases = 0, passThroughs = 0;
   let previousGroup: string | undefined;
   try {
     for (const candidate of candidates) {
@@ -391,6 +428,8 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
         previousGroup = group;
       }
       console.log(`Target: ${candidate.locator.module}#${candidate.locator.namePath.join(".")} (${candidate.environment})\n${devArtifactJson(candidate)}`);
+      const passThrough = devPassThrough(candidate);
+      if (passThrough) console.log(`Pass-through: the completion equals the recorded result of ${passThrough}`);
       if (existing) console.log(`Replacement diff:\n${devArtifactJson(existing).split("\n").map((line) => `- ${line}`).join("\n")}\n${devArtifactJson(toDevCase(candidate)).split("\n").map((line) => `+ ${line}`).join("\n")}`);
       const decision = batch.has(candidate.locator.module) && !existing ? "accept" : parseReviewDecision(await next("[a]ccept, [r]eject, [s]kip, [af] accept file, [t] numeric tolerance? "));
       if (!decision) { console.error(`No review decision recorded; retained ${candidate.caseId}`); return 2; }
@@ -406,9 +445,12 @@ export async function reviewDevCandidates(root: string, decisions?: AsyncIterato
       if (existing && (await next("Replace accepted case? Type replace: ")).trim().toLowerCase() !== "replace") { console.error(`Replacement not confirmed; retained ${candidate.caseId}`); return 2; }
       await atomicWrite(casePath, devArtifactJson(artifact), { durable: true });
       await unlink(pendingPath);
+      if (devCaseExternals(candidate).length) externalCases++;
+      if (passThrough) passThroughs++;
       console.log(`Accepted ${candidate.caseId}${artifact.comparison === "exact" ? "" : ` (tolerance ${artifact.comparison.leaves.map((leaf) => `${formatLeafPath(leaf.path)} +/-${leaf.epsilon}`).join(", ")})`}`);
       if (decision === "accept-remaining-in-file") batch.add(candidate.locator.module);
     }
+    if (externalCases) console.log(`Pass-through share: ${passThroughs} of ${externalCases} accepted case(s) with declared calls`);
   } finally { terminal?.close(); }
   return 0;
 }

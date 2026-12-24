@@ -1,14 +1,27 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, rm, symlink, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, copyFile, rename, readdir, rm, symlink, realpath } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import ts from 'typescript';
-import {seedReturnRegression,attachEpicMiddlewareHost,generateLogicMutants} from './pilot-dev-edit.mjs';
-import { PILOTS, PILOT_SCHEMA_VERSION, MUTANT_LIMIT, MISMATCH_CODES, stagesFor, countKeysFor, sha256, parseScan, validatePilotReport } from './pilot-dev-manifest.mjs';
-const RUN_STAGES=stagesFor(PILOT_SCHEMA_VERSION),RUN_COUNT_KEYS=countKeysFor(PILOT_SCHEMA_VERSION);
+import {seedReturnRegression,attachEpicMiddlewareHost,generateLogicMutants,editEpicLoader,LOADER_EDITS,AUTH_EDITS} from './pilot-dev-edit.mjs';
+import { PILOTS, PILOT_SCHEMA_VERSION, MUTANT_LIMIT, MISMATCH_CODES, externalsFor, stagesFor, countKeysFor, sha256, parseScan, validatePilotReport } from './pilot-dev-manifest.mjs';
+const REVIEW_LIMIT=2;
+/** Callables the authentication edits target keep more cases, so signed-in and signed-out ones are both accepted. */
+const AUTH_REVIEW_LIMIT=6;
+/** The forms in which a session cookie could be written: raw, URL-decoded, and the session id inside its signed payload. */
+function cookieForms(value){
+  const forms=[value];
+  try{forms.push(decodeURIComponent(value));}catch{}
+  try{const payload=JSON.parse(Buffer.from(forms.at(-1).split('.')[0],'base64').toString('utf8'));if(typeof payload.sessionId==='string')forms.push(payload.sessionId);}catch{}
+  return forms.filter(form=>form.length>=8);
+}
+async function filesUnder(directory){return (await readdir(directory,{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile()).map(entry=>path.join(entry.parentPath,entry.name));}
+const callableOf=artifact=>`${artifact.locator.module}#${artifact.locator.namePath.join('.')}`;
+const RUN_COUNT_KEYS=countKeysFor(PILOT_SCHEMA_VERSION);
 const repo=fileURLToPath(new URL('../',import.meta.url));
 const options=process.argv.slice(2),option=name=>{const i=options.indexOf(name);return i<0?undefined:options[i+1];};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -42,9 +55,33 @@ async function probeRecord(request){
       const search=page.locator('input[type="search"],input[placeholder*="Search"]').first();await search.fill('replaylock-no-service');await page.waitForTimeout(250);assert.equal(await page.locator('.service:visible').count(),0);await search.fill('');result.workflows.push({id:'service-filter',status:'passed',assertion:'Existing search filters all nonmatching services and resets.'});
       const response=await page.request.get(`${manifest.url}dummy-data/pihole.json`);assert.equal(response.status(),200);JSON.parse(await response.text());result.workflows.push({id:'local-dummy-service',status:'passed',assertion:'Existing dummy service endpoint returns local JSON.'});
     }else{
+      // First, while the group of useIsPending() calls with these arguments is
+      // still open: retention keeps two per group, and every idle page adds one.
+      let release;const held=new Promise(resolve=>{release=resolve;});
+      await page.route(/\/users\.data/,async route=>{await held;await route.continue();});
+      try{
+        const form=page.locator('form[action="/users"]:visible').first();
+        await form.getByRole('searchbox').fill('kody');await form.getByRole('button',{name:'Search'}).click();
+        await form.getByRole('status').waitFor();
+      }finally{release();}
+      await page.waitForURL(/\/users\?search=kody/);await page.getByRole('link',{name:/kody/i}).first().waitFor();
+      result.workflows.push({id:'pending-user-search',status:'passed',assertion:'Submitting the search form shows its pending status until the results load.'});
       await page.goto(`${manifest.url}users?search=kody`);await page.getByRole('link',{name:/kody/i}).first().waitFor();result.workflows.push({id:'seeded-user-search',status:'passed',assertion:'Existing search finds seeded user kody.'});
       await page.goto(`${manifest.url}users?search=replaylock-no-user`);assert.equal(await page.getByRole('link',{name:/kody/i}).count(),0);result.workflows.push({id:'missing-user-search',status:'passed',assertion:'Existing search excludes a nonexistent username.'});
+      const missing=await page.goto(`${manifest.url}users/replaylock-no-user`);assert.equal(missing.status(),404);await page.getByText('No user with the username "replaylock-no-user" exists').waitFor();result.workflows.push({id:'missing-user-profile',status:'passed',assertion:'A nonexistent profile responds 404 and names the missing user.'});
       await page.goto(`${manifest.url}users/kody`);await page.locator('a[href="/users/kody/notes"]').waitFor();result.workflows.push({id:'profile-navigation',status:'passed',assertion:'Seeded profile renders a notes link.'});await page.locator('a[href="/users/kody/notes"]').click();await page.waitForURL(/notes/);result.workflows.push({id:'notes-navigation',status:'passed',assertion:'Existing notes navigation reaches seeded notes.'});
+      const origin=manifest.url.replace(/\/$/,''),home=url=>url.pathname==='/';
+      await page.goto(`${origin}/users?search=`);assert.equal(new URL(page.url()).search,'');result.workflows.push({id:'empty-user-search',status:'passed',assertion:'An empty search redirects to the unfiltered list.'});
+      await page.goto(`${origin}/login`);await page.waitForLoadState('networkidle');const submit=page.getByRole('button',{name:'Log in',exact:true});await submit.waitFor();result.workflows.push({id:'signed-out-login-page',status:'passed',assertion:'A visitor without a session sees the login form.'});
+      await page.getByLabel('Username').fill('kody');await page.getByLabel('Password').fill('kodylovesyou');await submit.click();
+      await page.waitForURL(home);const menu=page.getByRole('link',{name:'User menu',exact:true});await menu.waitFor();
+      const jar=(await page.context().cookies()).filter(cookie=>cookie.name==='en_session');assert.equal(jar.length,1,'SESSION_COOKIE_MISSING');
+      result.workflows.push({id:'seeded-user-login',status:'passed',assertion:'Seeded user kody logs in and receives a session.'});
+      await page.goto(`${origin}/login`);assert.ok(home(new URL(page.url())));await menu.waitFor();result.workflows.push({id:'signed-in-login-page',status:'passed',assertion:'A visitor with a session is redirected away from the login form.'});
+      await page.waitForLoadState('networkidle');await menu.click();await page.getByRole('menuitem',{name:/logout/i}).click();await page.getByRole('link',{name:'Log In'}).first().waitFor();result.workflows.push({id:'seeded-user-logout',status:'passed',assertion:'Logging out ends the session.'});
+      await page.goto(`${origin}/logout`);assert.ok(home(new URL(page.url())));result.workflows.push({id:'logout-page',status:'passed',assertion:'Opening the logout address redirects home.'});
+      // Read once by the runner, which deletes it; the report holds counts only.
+      await writeFile(request.cookies,JSON.stringify(jar.flatMap(cookie=>cookieForms(cookie.value))),{mode:0o600});
     }
     const stopped=await command(manifest,'stop');result.observations=stopped.observations;result.candidates=stopped.candidates;result.session=stopped.session;result.recordingBlocks=stopped.recordingBlocks;
     // A value block leaves one observation out of an otherwise sound session; integrity blocks do not.
@@ -63,13 +100,18 @@ async function probeRecord(request){
     let discoveryRemoved=false;
     try{const directory=path.join(root,'.replaylock/dev');const entries=await readdir(directory);discoveryRemoved=!(await Promise.all(entries.filter(name=>name.endsWith('.json')).map(async name=>{try{return JSON.parse(await readFile(path.join(directory,name),'utf8')).launch===activeLaunch;}catch{return false;}}))).some(Boolean);}catch(error){discoveryRemoved=error.code==='ENOENT';}
     result.cleanup={controllerExited:exited,outputPipesClosed:ended,discoveryRemoved,signaledByProbe};
-    if(!exited||!ended||!discoveryRemoved){result.code='PROCESS_CLEANUP_FAILED';process.exitCode=2;child.stdout.destroy();child.stderr.destroy();}
+    if(!exited||!ended||!discoveryRemoved){
+      // The first failure is the cause; a workload that stopped early also skips the controller's own stop.
+      result.code??='PROCESS_CLEANUP_FAILED';process.exitCode=2;
+      if(!ended&&process.platform!=='win32')try{process.kill(-child.pid,'SIGKILL');}catch{}
+      child.stdout.destroy();child.stderr.destroy();}
     await writeFile(output,JSON.stringify(result));
   }
 }
 async function runPilot(pin,settings){
   const startedAt=new Date().toISOString(),start=performance.now(),temporary=await realpath(await mkdtemp(path.join(tmpdir(),`replaylock-${pin.id}-`))),root=path.join(temporary,'app'),consumer=path.join(temporary,'consumer');
-  const result={id:pin.id,repository:pin.repository,revision:pin.revision,realm:pin.realm,status:'blocked',startedAt,finishedAt:startedAt,durationMs:0,data:'synthetic-local',humanReviewMs:null,reviewMode:'scripted-synthetic-only',packageManager:{name:pin.manager,version:pin.managerVersion},source:{},stages:Object.fromEntries(RUN_STAGES.map(s=>[s,{status:'not-run',commandId:null}])),counts:Object.fromEntries(RUN_COUNT_KEYS.map(k=>[k,null])),commands:[],workflows:[],blocker:null,offline:false,regressionCodes:[],mutation:null};
+  const result={id:pin.id,repository:pin.repository,revision:pin.revision,realm:pin.realm,status:'blocked',startedAt,finishedAt:startedAt,durationMs:0,data:'synthetic-local',humanReviewMs:null,reviewMode:'scripted-synthetic-only',packageManager:{name:pin.manager,version:pin.managerVersion},source:{},stages:Object.fromEntries(stagesFor(PILOT_SCHEMA_VERSION,pin).map(s=>[s,{status:'not-run',commandId:null}])),counts:Object.fromEntries(RUN_COUNT_KEYS.map(k=>[k,null])),commands:[],workflows:[],blocker:null,offline:false,regressionCodes:[],mutation:null,externals:null,loader:null,auth:null};
+  const declared=externalsFor(pin,PILOT_SCHEMA_VERSION);
   let stage='checkout';
   // Every command's evidence is kept without its output; the current stage points at the latest one.
   const observe=async(argv,cwd=root,timeout=300000,input='',env={})=>{const evidence=await execute(argv,cwd,timeout,input,env);const {output,...record}=evidence;record.id=result.commands.length;result.commands.push(record);result.stages[stage]={status:'failed',commandId:record.id};return {...evidence,record};};
@@ -101,17 +143,48 @@ async function runPilot(pin,settings){
     // Preserve config-relative paths and all application dependency declarations.
     const original=pin.config.replace('.config.','.pilot-original.config.');await writeFile(path.join(root,original),await readFile(path.join(root,pin.config)));
     await writeFile(path.join(root,pin.config),`import base from './${original}';import {replaylock} from 'replaylock/vite';export default async env=>{const config=typeof base==='function'?await base(env):await base;return {...config,plugins:[...(config.plugins??[]),replaylock({dev:true})],server:{...config.server,host:'127.0.0.1',fs:{allow:[${JSON.stringify(root)},${JSON.stringify(consumer)}]}}};};`);
+    if(declared.length)await writeFile(path.join(root,'replaylock.config.mjs'),`export default ${JSON.stringify({effects:{external:declared},...(pin.trusted?{trustedPackages:pin.trusted}:{})})};\n`,{flag:'wx'});
     const cli=path.join(installed,'dist/cli.js');stage='scan';const scan=await run([process.execPath,cli,'scan','--dev'],root,120000);result.scanOutput=scan.output;const counts=parseScan(scan.output);
     for(const [realm,suffix]of [['node','Node'],['browser','Browser']]){result.counts[`eligible${suffix}`]=counts[realm].eligible;result.counts[`excluded${suffix}`]=counts[realm].excluded;}
-    stage='record';const captureOutput=path.join(temporary,'capture.json');const request=path.join(temporary,'capture-request.json');await writeFile(request,JSON.stringify({root,cli,id:pin.id,output:captureOutput}));
+    stage='record';const captureOutput=path.join(temporary,'capture.json');const request=path.join(temporary,'capture-request.json'),cookieFile=path.join(temporary,'cookies.json');await writeFile(request,JSON.stringify({root,cli,id:pin.id,output:captureOutput,cookies:cookieFile}));
     await run([process.execPath,fileURLToPath(import.meta.url),'--record-probe',request],root,300000);
     const captured=JSON.parse(await readFile(captureOutput,'utf8'));Object.assign(result.counts,{observations:captured.observations,candidates:captured.candidates});result.workflows=captured.workflows;result.stages.workload={...result.stages.record};
-    stage='review';await run([process.execPath,cli,'review'],root,60000,'a\n'.repeat(captured.candidates));result.counts.accepted=(await readdir(path.join(root,'.replaylock/cases'))).length;
+    const {parseDevExternal}=await import(pathToFileURL(path.join(installed,'dist/dev-contract.js')).href);
+    const externalOperation=event=>event.kind==='call'&&event.operation.startsWith('external:')?[event.operation]:[];
+    const {sortDevCandidates,devCaseExternals,devPassThrough}=await import(pathToFileURL(path.join(installed,'dist/dev-artifacts.js')).href);
+    // Every case is replayed in its own process, once per mutant. The scripted
+    // reviewer therefore accepts two cases per callable and realm and skips the
+    // rest, in the order review presents them.
+    const pendingDirectory=path.join(root,'.replaylock/observations/pending-v2'),accepting=new Map();
+    const presented=sortDevCandidates(await Promise.all((await readdir(pendingDirectory)).filter(name=>name.endsWith('.json')).map(async name=>JSON.parse(await readFile(path.join(pendingDirectory,name),'utf8')))));
+    const decisions=presented.map(candidate=>{const owner=`${candidate.environment} ${callableOf(candidate)}`;const count=(accepting.get(owner)??0)+1;accepting.set(owner,count);return count<=(AUTH_EDITS.some(edit=>edit.callable===callableOf(candidate))?AUTH_REVIEW_LIMIT:REVIEW_LIMIT)?'a':'s';});
+    result.reviewLimit=REVIEW_LIMIT;
+    let cookies;
+    if(pin.authExternal){
+      // Before review, while every candidate is still on disk; review only moves them.
+      const values=JSON.parse(await readFile(cookieFile,'utf8'));await rm(cookieFile);
+      const texts=await Promise.all((await filesUnder(path.join(root,'.replaylock'))).map(file=>readFile(file,'utf8')));
+      cookies={valuesSearched:values.length,filesSearched:texts.length,valueMatches:texts.filter(text=>values.some(value=>text.includes(value)||text.includes(JSON.stringify(value).slice(1,-1)))).length,fieldMatches:texts.filter(text=>/"(?:key|name)":\s*"(?:set-)?(?:cookie|authorization)"|"(?:set-cookie|cookie|authorization)"\s*:/i.test(text)).length};
+      assert.deepEqual([cookies.valueMatches,cookies.fieldMatches],[0,0],'COOKIE_RECORDED');
+    }
+    stage='review';await run([process.execPath,cli,'review'],root,60000,decisions.join('\n')+'\n');result.counts.accepted=(await readdir(path.join(root,'.replaylock/cases'))).length;
+    const accepted=await Promise.all((await readdir(path.join(root,'.replaylock/cases'))).sort().map(async file=>JSON.parse(await readFile(path.join(root,'.replaylock/cases',file),'utf8'))));
+    // Mid-navigation: a declared hook returned a form navigation that was not idle. A link navigation has no form data.
+    const field=(event,name)=>event.kind==='return'&&event.value.kind==='record'?event.value.entries.find(entry=>entry.key===name)?.value:undefined;
+    const pending=event=>['loading','submitting'].includes(field(event,'state')?.value)&&field(event,'formData')?.kind==='formData';
+    result.externals={declared,cases:accepted.filter(artifact=>devCaseExternals(artifact).length).map(artifact=>({callable:callableOf(artifact),caseId:artifact.caseId,environment:artifact.environment,operations:artifact.trace.flatMap(externalOperation),pending:artifact.trace.some(pending),completion:artifact.completion,passThrough:devPassThrough(artifact)!==undefined}))};
+    result.counts.passThrough=result.externals.cases.filter(entry=>entry.passThrough).length;
     // Native network during replay fails explicitly, while loopback serves Vitest.
     const guard=path.join(temporary,'offline.mjs');await writeFile(guard,`import http from 'node:http';import https from 'node:https';import net from 'node:net';const fail=()=>{throw Error('PILOT_OFFLINE_NETWORK')};globalThis.fetch=fail;https.request=fail;https.get=fail;const connect=net.Socket.prototype.connect;net.Socket.prototype.connect=function(...args){const first=args[0];const host=typeof first==='object'?first.host:typeof args[1]==='string'?args[1]:undefined;if(host&&!['localhost','127.0.0.1','::1'].includes(host))fail();return connect.apply(this,args);};`);
-    const replayEnv={NODE_OPTIONS:`--import=${guard}`};stage='offlineReplay';await run([process.execPath,cli,'verify'],root,300000,'',replayEnv);result.offline=true;result.counts.replayed=result.counts.accepted;
+    const replayEnv={NODE_OPTIONS:`--import=${guard}`};
+    // From here on nothing can reach the database: its file is gone, and its module throws if anything loads it.
+    const databaseFiles=pin.database?['','-journal','-wal','-shm'].map(suffix=>path.join(root,pin.database+suffix)):[];
+    const databaseAbsent=()=>databaseFiles.every(file=>!existsSync(file));
+    for(const file of databaseFiles)await rm(file,{force:true});
+    if(pin.databaseModule)await writeFile(path.join(root,pin.databaseModule),"throw new Error('PILOT_DATABASE_LOADED');\nexport const prisma = undefined;\n");
+    stage='offlineReplay';await run([process.execPath,cli,'verify'],root,600000,'',replayEnv);result.offline=true;result.counts.replayed=result.counts.accepted;
     const cases=await Promise.all((await readdir(path.join(root,'.replaylock/cases'))).map(async file=>JSON.parse(await readFile(path.join(root,'.replaylock/cases',file),'utf8'))));const module=path.join(root,cases[0].locator.module),before=await readFile(module,'utf8');await writeFile(module,'// Behavior-preserving pilot edit\n'+before);
-    stage='refactorReplay';await run([process.execPath,cli,'verify'],root,300000,'',replayEnv);result.counts.refactorSurvived=result.counts.replayed;
+    stage='refactorReplay';await run([process.execPath,cli,'verify'],root,600000,'',replayEnv);result.counts.refactorSurvived=result.counts.replayed;
     await writeFile(module,before);
     stage='regression';
     let regressed;
@@ -121,25 +194,67 @@ async function runPilot(pin,settings){
       if(changed){await writeFile(file,changed);regressed={file,text};break;}
     }
     if(!regressed)throw Error('NO_SUPPORTED_REGRESSION_EDIT');
-    const changed=await observe([process.execPath,cli,'verify'],root,300000,'',replayEnv);assert.equal(changed.exitCode,1);assert.match(changed.output,/OUTPUT_MISMATCH/);result.stages.regression.status='passed';result.regressionCodes=['OUTPUT_MISMATCH'];result.counts.regressionsDetected=1;
+    const changed=await observe([process.execPath,cli,'verify'],root,600000,'',replayEnv);assert.equal(changed.exitCode,1);assert.match(changed.output,/OUTPUT_MISMATCH/);result.stages.regression.status='passed';result.regressionCodes=['OUTPUT_MISMATCH'];result.counts.regressionsDetected=1;
     await writeFile(regressed.file,regressed.text);
+    // Only the edited callable's cases run, so a detection is attributable to them.
+    const caseDirectory=path.join(root,'.replaylock/cases'),allCases=path.join(temporary,'accepted-cases');await rename(caseDirectory,allCases);
+    const keepOnly=async callable=>{
+      await rm(caseDirectory,{recursive:true,force:true});await mkdir(caseDirectory);
+      for(const artifact of cases)if(callableOf(artifact)===callable)await copyFile(path.join(allCases,`${artifact.caseId}.json`),path.join(caseDirectory,`${artifact.caseId}.json`));
+    };
+    // Verifies one edit of otherwise pristine source: the evidence and the mismatch codes it printed.
+    const verifyEdit=async(file,pristine,edited)=>{
+      await writeFile(file,edited);
+      let evidence;
+      try{evidence=await observe([process.execPath,cli,'verify'],root,600000,'',replayEnv);}finally{await writeFile(file,pristine);}
+      return {evidence,codes:MISMATCH_CODES.filter(code=>new RegExp(`(?<![A-Z_])${code}`).test(evidence.output))};
+    };
+    if(pin.loader){
+      stage='loaderEdits';await keepOnly(pin.loader);
+      const file=path.join(root,pin.loader.split('#')[0]),pristine=await readFile(file,'utf8');
+      const loaderCases=cases.filter(artifact=>callableOf(artifact)===pin.loader&&artifact.environment==='node').map(({caseId,completion,trace})=>({caseId,kind:completion.kind,localeRead:trace.some(event=>event.operation==='toLocaleDateString'),...(completion.value.kind==='response'?{status:completion.value.status}:{})}));
+      const edits=[];
+      for(const edit of LOADER_EDITS){
+        const {evidence,codes}=await verifyEdit(file,pristine,editEpicLoader(pristine,edit));
+        edits.push({id:edit.id,commandId:evidence.record.id,codes});
+        if(evidence.exitCode!==(edit.code?1:0)||edit.code&&!codes.includes(edit.code))throw Object.assign(Error('LOADER_EDIT_UNEXPECTED'),{evidence:evidence.record});
+      }
+      assert.ok(databaseAbsent(),'PILOT_DATABASE_CREATED');
+      result.loader={callable:pin.loader,cases:loaderCases,databaseAbsent:true,databaseModuleReplaced:true,edits};
+      // The last pinned edit must pass, so its verify is the stage's evidence.
+      result.stages.loaderEdits.status='passed';
+    }
+    if(pin.authExternal){
+      stage='authEdits';
+      const edits=[];
+      for(const edit of AUTH_EDITS){
+        await keepOnly(edit.callable);
+        const file=path.join(root,edit.callable.split('#')[0]),pristine=await readFile(file,'utf8');
+        const {evidence,codes}=await verifyEdit(file,pristine,editEpicLoader(pristine,edit));
+        edits.push({id:edit.id,commandId:evidence.record.id,codes});
+        if(evidence.exitCode!==(edit.code?1:0)||edit.code&&!codes.includes(edit.code))throw Object.assign(Error(`AUTH_EDIT_UNEXPECTED ${edit.id}`),{evidence:evidence.record});
+      }
+      // The login loader throws a Response only when requireAnonymous found a session.
+      const signedInCases=cases.filter(artifact=>callableOf(artifact)===pin.signedIn&&artifact.completion.kind==='throw'&&artifact.completion.value.kind==='response').length;
+      assert.ok(signedInCases>0,'NO_SIGNED_IN_CASE');
+      result.auth={cookies,signedInCases,edits};
+      result.stages.authEdits.status='passed';
+    }
     // Mutation: each accepted callable's bounded logic mutants, applied one at a
     // time to otherwise pristine source. Detected means verify exited 1 with a
     // mismatch diagnostic; a mutant that breaks verify some other way fails the stage.
     stage='mutation';
     const grouped=new Map();
-    for(const artifact of cases){const key=`${artifact.locator.module}#${artifact.locator.namePath.join('.')}`;grouped.set(key,{locator:artifact.locator,cases:(grouped.get(key)?.cases??0)+1});}
+    for(const artifact of cases){const key=callableOf(artifact);grouped.set(key,{locator:artifact.locator,cases:(grouped.get(key)?.cases??0)+1});}
     result.mutation={limit:MUTANT_LIMIT,callables:[]};
-    const mismatch=code=>new RegExp(`(?<![A-Z_])${code}`);
     for(const [callable,{locator,cases:caseCount}] of [...grouped].sort(([a],[b])=>a.localeCompare(b))){
-      const file=path.join(root,locator.module),pristine=await readFile(file,'utf8'),generated=generateLogicMutants(pristine,locator,ts);
+      const file=path.join(root,locator.module),pristine=await readFile(file,'utf8'),generated=generateLogicMutants(pristine,locator,ts,declared.map(declaration=>parseDevExternal(declaration).name));
       if(!generated)throw Error('MUTATION_TARGET_NOT_FOUND');
+      await keepOnly(callable);
       const entry={callable,cases:caseCount,generated:generated.length,applied:0,detected:0,mutants:[]};
       for(const mutant of generated.slice(0,MUTANT_LIMIT)){
-        await writeFile(file,mutant.source);
-        let evidence;
-        try{evidence=await observe([process.execPath,cli,'verify'],root,300000,'',replayEnv);}finally{await writeFile(file,pristine);}
-        const detected=evidence.exitCode===1,codes=detected?MISMATCH_CODES.filter(code=>mismatch(code).test(evidence.output)):[];
+        const {evidence,codes:printed}=await verifyEdit(file,pristine,mutant.source);
+        const detected=evidence.exitCode===1,codes=detected?printed:[];
         if(evidence.errorCode||evidence.signal||![0,1].includes(evidence.exitCode)||(detected&&!codes.length))throw Object.assign(Error(evidence.errorCode??'MUTANT_VERIFY_FAILED'),{evidence:evidence.record});
         entry.mutants.push({kind:mutant.kind,line:mutant.line,column:mutant.column,before:mutant.before,after:mutant.after,commandId:evidence.record.id,detected,codes});
         entry.applied++;if(detected)entry.detected++;
