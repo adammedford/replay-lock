@@ -79,6 +79,32 @@ export async function evaluatePrograms(programs,api,load){
   }
   return {executed,replayed,excluded,throws};
 }
+/** A loader-shaped call: bound parameters, a lazy query, a locale read, and a returned record or a thrown Response. */
+export async function evaluateLoader(api){
+  const metadata={locator:{module:'loader.js',kind:'export',namePath:['loader']},environment:typeof process==='undefined'?'browser':'node',generation:'loader',sourceGraphDigest:'a'.repeat(64)};
+  const created=new Date(1700000000000),observations=[],blocks=[];let started=0;
+  const query=id=>({then(resolve){started++;return Promise.resolve(id==='known'?{created,id}:null).then(resolve);}});
+  const loader=(frame,{params},live)=>(async()=>{
+    const user=await api.devEffect(frame,'external:db#find',[params.id],live?()=>query(params.id):()=>{throw new Error('NATIVE_EFFECT_DURING_REPLAY');},true);
+    api.devTrusted(frame,'ensure#ensure',[user,'missing'],()=>{if(!user)throw new Response('missing',{status:404});});
+    return {user,joined:api.devEffect(frame,'toLocaleDateString',[user.created],live?()=>user.created.toLocaleDateString():()=>{throw new Error('NATIVE_EFFECT_DURING_REPLAY');})};
+  })();
+  const settle=async promise=>{try{return {kind:'return',value:await promise};}catch(error){if(!(error instanceof Response))throw error;return {kind:'throw',value:[error.status,await error.text()]};}};
+  api.configureDevRuntime({onObservation:o=>observations.push(o),onBlock:b=>blocks.push(b.code)});
+  try{
+    for(const id of ['known','unknown']){
+      const args=[{params:{id},request:new Request('https://fixture.test/')}];
+      const live=await settle(api.observeDevCall(metadata,args,frame=>loader(frame,args[0],true),true,{bindings:[['params']]}));
+      await api.flushDevRuntime();api.configureDevRuntime({onObservation:o=>observations.push(o),onBlock:b=>blocks.push(b.code)});
+      same(blocks,[],'loader capture blocks');
+      const observation=observations.at(-1);same(observation.arguments.items[0].kind,'bound','loader arguments');same(observation.completion.kind,live.kind,'loader completion');
+      if(id==='unknown')same([observation.completion.value.kind,observation.completion.value.status,observation.completion.value.body],['response',404,'missing'],'recorded Response');
+      same(await settle(api.replayDevTrace(observation.trace,frame=>loader(frame,{params:{id}},false))),live,'offline loader');
+    }
+    same([started,observations.length],[2,2],'loader query count');
+    return {captured:2,queriesStarted:started};
+  }finally{api.configureDevRuntime(undefined);}
+}
 export async function evaluateFaults(api){
   const metadata={locator:{module:'faults.js',kind:'export',namePath:['main']},environment:typeof process==='undefined'?'browser':'node',generation:'faults',sourceGraphDigest:'a'.repeat(64)};
   let native=0;const blocks=[],observations=[];

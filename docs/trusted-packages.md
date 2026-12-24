@@ -33,6 +33,8 @@ Both a named-import call (`import { get } from "lodash"; get(...)`) and a namesp
 
 `record`'s preflight, the Vite plugin's instrumentation-time analysis, and `verify`'s preflight all consult the same resolved catalog, so eligibility stays consistent across the whole record/review/verify journey. `review` displays which trusted package and matched version (or `unpinned`) a `likely-safe` verdict rests on, and an accepted case's provenance records that same evidence for later audit.
 
+Development recording uses the same catalog with stricter conditions; see [Trusted packages](development-recording.md#trusted-packages) in the development recording guide.
+
 ## Version resolution: npm, Bun's text lockfile, pnpm, and classic Yarn
 
 Installed-version lookup is implemented for four lockfiles:

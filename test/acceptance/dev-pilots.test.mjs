@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
-import { validatePilotReport, parseScan, PILOTS, stagesFor, workflowsFor } from '../../scripts/pilot-dev-manifest.mjs';
-import { seedReturnRegression, attachEpicMiddlewareHost, generateLogicMutants } from '../../scripts/pilot-dev-edit.mjs';
+import { validatePilotReport, parseScan, PILOTS, externalsFor, stagesFor, workflowsFor } from '../../scripts/pilot-dev-manifest.mjs';
+import { seedReturnRegression, attachEpicMiddlewareHost, editEpicLoader, generateLogicMutants, LOADER_EDITS } from '../../scripts/pilot-dev-edit.mjs';
 import { checkBudget } from '../../scripts/bench-dev.mjs';
 import { compareBrowserLatency } from '../../scripts/bench-dev-browser.mjs';
 const report=async phase=>JSON.parse(await readFile(new URL(`../../docs/pilots/${phase}.json`,import.meta.url),'utf8'));
@@ -150,7 +150,7 @@ test('schema 3 evidence requires an accepted case recorded during a navigation',
   const callable='app/utils/misc.tsx#useIsPending';
   pilot.mutation={limit:12,callables:[{callable,cases:4,generated:1,applied:1,detected:1,mutants:[{kind:'argument',line:1,column:1,before:'useFormAction()',after:"useFormAction('_mutant')",commandId:90,detected:true,codes:['EFFECT_TRACE_MISMATCH']}]}]};
   Object.assign(pilot.counts,{mutantsApplied:1,mutantsDetected:1,passThrough:0});
-  pilot.externals={declared:[...pin.external],cases:[{callable,caseId:'a',environment:'browser',operations:['external:react-router#useNavigation'],pending:true,passThrough:false}]};
+  pilot.externals={declared:externalsFor(pin,3),cases:[{callable,caseId:'a',environment:'browser',operations:['external:react-router#useNavigation'],pending:true,passThrough:false}]};
   assert.equal(validatePilotReport(report,{requireBoth:false}).schemaVersion,3);
   for(const [name,mutate] of [
     ['idle-only cases',p=>{p.externals.cases[0].pending=false;}],
@@ -159,6 +159,35 @@ test('schema 3 evidence requires an accepted case recorded during a navigation',
     ['missing pending workflow',p=>{p.workflows=p.workflows.filter(item=>item.id!=='pending-user-search');}],
     ['argument mutant without a trace mismatch',p=>{p.mutation.callables[0].mutants[0].codes=['OUTPUT_MISMATCH'];}],
   ]){const copy=structuredClone(report);mutate(copy.pilots[0]);assert.throws(()=>validatePilotReport(copy,{requireBoth:false}),name);}
+});
+test('schema 4 evidence requires both loader cases, no database, and every pinned edit with its own result',()=>{
+  const report=passedEpicReport(),pilot=report.pilots[0],pin=PILOTS.find(item=>item.id==='epic-stack');
+  report.schemaVersion=4;pilot.workflows=workflowsFor(pin,4).map(id=>({id,status:'passed',assertion:'synthetic'}));
+  pilot.commands.push(command(90,1),...LOADER_EDITS.map((edit,index)=>command(100+index,edit.code?1:0)));
+  pilot.stages.mutation={status:'passed',commandId:90};pilot.stages.loaderEdits={status:'passed',commandId:100+LOADER_EDITS.length-1};
+  pilot.mutation={limit:12,callables:[{callable:pin.loader,cases:4,generated:1,applied:1,detected:1,mutants:[{kind:'argument',line:1,column:1,before:'a()',after:"a('_mutant')",commandId:90,detected:true,codes:['EFFECT_TRACE_MISMATCH']}]}]};
+  Object.assign(pilot.counts,{mutantsApplied:1,mutantsDetected:1,passThrough:0});
+  const loaderCase=(caseId,pending=false)=>({callable:pin.loader,caseId,environment:'node',operations:['external:#app/utils/db.server.ts#prisma.user.findFirst'],pending,passThrough:false});
+  pilot.externals={declared:externalsFor(pin,4),cases:[loaderCase('found'),loaderCase('missing'),{...loaderCase('hook',true),callable:'app/utils/misc.tsx#useIsPending',operations:['external:react-router#useNavigation']}]};
+  pilot.loader={callable:pin.loader,cases:[{caseId:'found',kind:'return'},{caseId:'missing',kind:'throw',status:404}],databaseAbsent:true,databaseModuleReplaced:true,edits:LOADER_EDITS.map((edit,index)=>({id:edit.id,commandId:100+index,codes:edit.code?[edit.code]:[]}))};
+  assert.equal(validatePilotReport(report,{requireBoth:false}).schemaVersion,4);
+  for(const [name,mutate] of [
+    ['no thrown case',p=>{p.loader.cases.pop();}],
+    ['a thrown case that is not a 404',p=>{p.loader.cases[1].status=500;}],
+    ['a loader case nobody accepted',p=>{p.loader.cases[0].caseId='other';}],
+    ['a database file present during replay',p=>{p.loader.databaseAbsent=false;}],
+    ['a loadable database module',p=>{p.loader.databaseModuleReplaced=false;}],
+    ['a skipped edit',p=>{p.loader.edits.shift();}],
+    ['an undetected edit',p=>{p.commands.find(item=>item.id===100).exitCode=0;}],
+    ['a failing refactor',p=>{p.commands.at(-1).exitCode=1;}],
+    ['the wrong mismatch',p=>{p.loader.edits[0].codes=['OUTPUT_MISMATCH'];}],
+    ['no loader stage',p=>{delete p.stages.loaderEdits;}],
+    ['missing workflow',p=>{p.workflows=p.workflows.filter(item=>item.id!=='missing-user-profile');}],
+    ['schema 3 with schema 4 declarations',(p,r)=>{r.schemaVersion=3;}],
+  ]){const copy=structuredClone(report);mutate(copy.pilots[0],copy);assert.throws(()=>validatePilotReport(copy,{requireBoth:false}),name);}
+  assert.throws(()=>editEpicLoader('export async function loader() {}',LOADER_EDITS[0]),/PILOT_LOADER_SOURCE_CHANGED/);
+  const mutants=generateLogicMutants('export async function load(id){return await db.user.find(id)??other.user.find(id);}',{module:'m.ts',namePath:['load']},ts,['db']).filter(mutant=>mutant.kind==='argument');
+  assert.deepEqual(mutants.map(mutant=>mutant.after),["db.user.find(id, '_mutant')"]);
 });
 test('timing budget oracle requires complete pairs and fails a known slow control without running timings in correctness CI',()=>{
   const fixture={schemaVersion:1,pairs:5,baseline:{sha256:'a'.repeat(64)},final:{sha256:'b'.repeat(64)},runs:[]};
