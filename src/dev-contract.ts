@@ -21,6 +21,8 @@ export function devExternalOperation(declaration: string, members: readonly stri
 export function devExternalDeclaration(operation: string): string | undefined {
   return operation.length <= 512 ? externalOperation.exec(operation)?.[1] : undefined;
 }
+/** Traced built-in methods whose result depends on the locale and time zone. The `Date` receiver is the first argument. */
+export const DEV_LOCALE_METHODS: ReadonlySet<string> = new Set(["toLocaleDateString", "toLocaleTimeString", "toLocaleString"]);
 export type DevEnvironment = "node" | "browser";
 export interface DevLocator {
   module: string;
@@ -44,7 +46,10 @@ export interface ResolvedDevOptions {
   capture: { mode: "automatic" | "annotated"; include: string[]; exclude: string[]; retention?: false | DevRetentionPolicy };
   effects: { randomness: boolean; time: boolean; fetch: boolean; filesystem: boolean; environment: string[]; external?: string[] };
   replay?: { environment: Record<string, string> };
+  /** Installed exports the project vouches for: they run during replay and are not analyzed. Omitted when there are none. */
+  trustedPackages?: readonly DevTrustedExport[];
 }
+export interface DevTrustedExport { readonly package: string; readonly export: string; readonly versions?: string; readonly unpinned: boolean }
 export type DevValue =
   | { kind: "undefined" | "null" }
   | { kind: "boolean"; value: boolean }
@@ -52,17 +57,29 @@ export type DevValue =
   | { kind: "string"; value: string }
   | { kind: "array"; items: DevValue[] }
   | { kind: "record"; entries: { key: string; value: DevValue }[] }
+  /**
+   * An argument reduced to the properties its parameter binds, because it had
+   * others. Only valid as a direct item of a call's recorded arguments.
+   */
+  | { kind: "bound"; entries: { key: string; value: DevValue }[] }
   | { kind: "date"; value: string }
   | { kind: "bytes"; type: "ArrayBuffer" | "Uint8Array" | "Buffer"; value: string }
   /** Ordered, and names may repeat. Only text entries are supported. */
   | { kind: "formData"; entries: { name: string; value: string }[] }
+  /** A whole `Response`. Only valid as a completion; its status is not a tolerance leaf. */
+  | { kind: "response"; status: number; statusText: string; headers: { name: string; value: string }[]; body: string | null }
   | { kind: "error"; name: string; message: string; fields: { key: string; value: DevValue }[] }
   | { kind: "adapted"; adapterId: string; version: number; payload: DevValue };
 export interface DevCompletion { kind: "return" | "throw"; value: DevValue }
 export type TraceEvent =
   | { kind: "call"; id: number; operation: string; arguments: DevValue }
-  /** `settled` marks a declared external call that returned a promise: replay must hand back a promise too. */
-  | { kind: "return" | "throw"; id: number; value: DevValue; settled?: true };
+  /**
+   * `settled` marks a declared external call that returned a promise: replay
+   * must hand back a promise too. `"lazy"` is a thenable that is not a native
+   * promise; its work starts only when the caller's `await` calls `then`.
+   */
+  | { kind: "return" | "throw"; id: number; value: DevValue; settled?: DevSettled };
+export type DevSettled = true | "lazy";
 export interface DevMetadata {
   locator: DevLocator;
   sourceGraphDigest: string;
@@ -124,7 +141,10 @@ export interface DevSourcePosition { module: string; line: number; column: numbe
 export interface DevDiagnostic { code: string; locator?: DevLocator; message: string; position?: DevSourcePosition; causes?: { code: string; position: DevSourcePosition }[] }
 /** `plainValues`: the target's built-ins may invoke methods of its values, so adapted instances are refused. */
 export type DevTargetRequirement = "plainValues";
-export interface DevTarget { locator: DevLocator; replayExport: string; requires?: DevTargetRequirement[] }
+export type DevBinding = readonly string[] | null;
+export interface DevTarget { locator: DevLocator; replayExport: string; requires?: DevTargetRequirement[];
+  /** The property names each parameter's pattern binds, or null where a parameter takes its whole argument. */
+  bindings?: readonly DevBinding[] }
 export interface DevAnalysis {
   targets: DevTarget[];
   diagnostics: DevDiagnostic[];

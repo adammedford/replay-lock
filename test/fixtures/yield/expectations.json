@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "5",
+  "catalogVersion": "6",
   "external": ["hooklike#useCurrent", "hooklike#client", "hooklike#limit"],
   "corpus": {
     "eligible": {

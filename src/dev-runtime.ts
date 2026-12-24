@@ -1,9 +1,9 @@
 import type {
-  DevCodecOptions, DevCompletion, DevEnvironment, DevMetadata, DevObservation,
-  DevRuntimeConfiguration, DevRuntimeProfile, DevValue, TraceEvent,
+  DevBinding, DevCodecOptions, DevCompletion, DevEnvironment, DevMetadata, DevObservation,
+  DevRuntimeConfiguration, DevRuntimeProfile, DevSettled, DevValue, TraceEvent,
 } from "./dev-contract.js";
-import { devExternalDeclaration } from "./dev-contract.js";
-import { decodeDevValue, DEV_VALUE_LIMITS, devValueError, encodeDevValue, validateDevAdapters, validateDevValue } from "./dev-values.js";
+import { DEV_LOCALE_METHODS, devExternalDeclaration } from "./dev-contract.js";
+import { bindDevArguments, checkDevResponse, decodeDevValue, type DevBoundArguments, DEV_VALUE_LIMITS, devValueError, encodeDevArguments, encodeDevCompletion, encodeDevValue, validateDevAdapters, validateDevValue } from "./dev-values.js";
 import { intrinsicsIntact, intrinsicsIntactThisTurn } from "./dev-intrinsics.js";
 
 declare const frameBrand: unique symbol;
@@ -17,6 +17,10 @@ interface Capture {
   configuration: DevRuntimeConfiguration;
   metadata: DevMetadata;
   arguments: DevValue | undefined;
+  bound: DevBoundArguments | undefined;
+  /** Objects trusted calls returned, which the package may share between calls, and their recorded form. */
+  trusted: { value: object; sealed: string }[];
+  plainValues: boolean;
   trace: TraceEvent[];
   bytes: number;
   nextId: number;
@@ -59,7 +63,7 @@ const state: State = realm[realmKey] ??= {
 const asyncOperations = new Set(["fetch", "Response.json", "Response.text", "Response.arrayBuffer", "fs.readFile"]);
 const operations = new Set([
   "Math.random", "crypto.randomUUID", "Date.now", "Date", "new Date", "performance.now",
-  ...asyncOperations, "fs.readFileSync", "process.env", "import.meta.env",
+  ...asyncOperations, "fs.readFileSync", "process.env", "import.meta.env", ...DEV_LOCALE_METHODS,
 ]);
 const supported = (operation: string): boolean => operations.has(operation) || devExternalDeclaration(operation) !== undefined;
 const MAX_EVENTS = 10_000;
@@ -97,11 +101,14 @@ function report(configuration: DevRuntimeConfiguration, code: string, metadata?:
     configuration.onBlock(copy ? { code, locator: copy.locator, metadata: copy } : { code });
   }); } catch { /* Observer failures cannot escape into application code. */ }
 }
-function block(frame: Capture, code: string): void {
-  for (let current: Capture | undefined = frame; current; current = current.parent) {
-    if (current.blocked) continue;
+function block(frame: Capture, code: string, ancestors = true): void {
+  for (let current: Capture | undefined = frame; current; current = ancestors ? current.parent : undefined) {
+    // A Response body can still be read after the callers have completed.
+    if (current.blocked || (current !== frame && current.closed)) continue;
     current.blocked = true;
     current.arguments = undefined;
+    current.bound = undefined;
+    current.trusted = [];
     current.trace = [];
     report(current.configuration, code, current.metadata);
   }
@@ -118,6 +125,39 @@ function trackPromise(value: Promise<unknown>, onReturn: (value: unknown) => voi
   // Do not replace the application's promise or read an arbitrary then getter.
   const observer = Promise.prototype.then.call(value, onReturn, onThrow) as Promise<unknown>;
   void Promise.prototype.then.call(observer, undefined, () => {});
+}
+
+/**
+ * The `then` a join would call, read as the join reads it. An accessor, or a
+ * decorated or subclassed promise, may behave differently when wrapped.
+ */
+function thenMethod(value: unknown, options: DevCodecOptions): unknown {
+  if (!value || (typeof value !== "object" && typeof value !== "function")) return undefined;
+  for (let owner: object | null = value; owner; owner = Object.getPrototypeOf(owner) as object | null) {
+    if (options.isProxy?.(owner)) return (value as { then?: unknown }).then;
+    if (owner === Promise.prototype) throw devValueError("UNSUPPORTED_VALUE");
+    const own = Object.getOwnPropertyDescriptor(owner, "then");
+    if (!own) continue;
+    if (!("value" in own)) throw devValueError("UNSUPPORTED_VALUE");
+    return own.value;
+  }
+  return undefined;
+}
+/**
+ * Stands in for a thenable that starts its work when `then` is called, such as a
+ * database query. It forwards the join's one call and starts nothing itself.
+ */
+function lazyThenable(source: unknown, then: Function, onReturn: (value: unknown) => void, onThrow: (error: unknown) => void): object {
+  let recorded = false;
+  const once = (record: (value: unknown) => void, value: unknown): void => { if (!recorded) { recorded = true; record(value); } };
+  return Object.freeze({ __proto__: null, then: (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown): unknown => withDevContext(undefined, () => {
+    try {
+      return Reflect.apply(then, source, [
+        (value: unknown) => { once(onReturn, value); return resolve(value); },
+        (error: unknown) => { once(onThrow, error); return reject(error); },
+      ]);
+    } catch (error) { once(onThrow, error); throw error; }
+  }) });
 }
 
 export function configureDevRuntime(configuration: DevRuntimeConfiguration | undefined): void {
@@ -138,7 +178,7 @@ export function withDevContext<T>(frame: RuntimeFrame | undefined, invoke: () =>
 }
 
 /** Capture requirements analysis attaches to a target. */
-export interface DevCallPolicy { plainValues?: boolean }
+export interface DevCallPolicy { plainValues?: boolean; bindings?: readonly DevBinding[] }
 function adapted(value: DevValue | undefined): boolean {
   if (!value || typeof value !== "object") return false;
   if ((value as { kind?: unknown }).kind === "adapted") return true;
@@ -181,54 +221,75 @@ export function observeDevCall<T>(metadata: DevMetadata, args: readonly unknown[
   const frame = {} as RuntimeFrame;
   const capture: Capture = {
     mode: "capture", frame, parent, configuration, metadata,
-    arguments: undefined, trace: [], bytes: 0, nextId: 0, pending: 0, children: 0,
+    arguments: undefined, bound: undefined, trusted: [], plainValues: !!policy?.plainValues, trace: [], bytes: 0, nextId: 0, pending: 0, children: 0,
     blocked: false, closed: false, completed: false, responses: new WeakMap(),
   };
   state.frames.set(frame, capture);
   state.pending.add(capture);
   if (parent) parent.children++;
-  guarded(capture, () => { capture.arguments = encodeDevValue(args, configuration); });
+  guarded(capture, () => {
+    capture.bound = bindDevArguments(args, policy?.bindings, configuration);
+    capture.arguments = encodeDevArguments(capture.bound, configuration);
+  });
   // Built-ins in this target may call methods of an adapted instance natively.
   if (policy?.plainValues && adapted(capture.arguments)) block(capture, "UNSUPPORTED_VALUE");
   let result: T;
   try { result = withDevContext(frame, () => invoke(frame)); }
-  catch (error) { finish(capture, args, "throw", error); throw error; }
+  catch (error) { finish(capture, "throw", error); throw error; }
   let promise = false;
   try { promise = nativePromise(result, configuration); } catch { block(capture, "UNSUPPORTED_VALUE"); }
   if (promise) {
     if (!asynchronous) block(capture, "UNSUPPORTED_VALUE");
-    try { trackPromise(result as Promise<unknown>, value => finish(capture, args, "return", value), error => finish(capture, args, "throw", error)); }
+    try { trackPromise(result as Promise<unknown>, value => finish(capture, "return", value), error => finish(capture, "throw", error)); }
     catch { block(capture, "UNSUPPORTED_VALUE"); close(capture); }
   } else {
     if (asynchronous) block(capture, "UNSUPPORTED_VALUE");
-    finish(capture, args, "return", result);
+    finish(capture, "return", result);
   }
   return result;
 }
 
-function close(frame: Capture): void {
+function detach(frame: Capture): void {
   if (frame.closed) return;
   frame.closed = true;
-  state.pending.delete(frame);
   if (frame.parent) frame.parent.children--;
-  for (const notify of state.waiters) notify();
 }
-function finish(frame: Capture, args: readonly unknown[], kind: "return" | "throw", value: unknown): void {
+function close(frame: Capture): void {
+  detach(frame);
+  if (state.pending.delete(frame)) for (const notify of state.waiters) notify();
+}
+function finish(frame: Capture, kind: "return" | "throw", value: unknown): void {
   if (!frame.completed) {
     frame.completed = true;
     activity(frame.configuration, "completed", frame.metadata);
   }
   if (frame.closed) return;
   if (frame.pending || frame.children) block(frame, "INCOMPLETE_OBSERVATION");
-  guarded(frame, () => {
-    if (json(encodeDevValue(args, frame.configuration)) !== json(frame.arguments)) throw devValueError("MUTATED_INPUT");
-    const completion: DevCompletion = { kind, value: encodeDevValue(value, frame.configuration) };
-    const observation: DevObservation = { ...frame.metadata, arguments: frame.arguments!, trace: frame.trace, completion };
+  const { configuration, metadata, trace, plainValues } = frame, input = frame.arguments;
+  const emit = (encoded: DevValue): void => {
+    if (plainValues && adapted(encoded)) throw devValueError("UNSUPPORTED_VALUE");
+    const observation: DevObservation = { ...metadata, arguments: input!, trace, completion: { kind, value: encoded } };
     if (new TextEncoder().encode(json(observation)).length > MAX_OBSERVATION_BYTES) throw devValueError("OVERSIZED_OBSERVATION");
     // Sinks own their copy: mutating a child's event must not corrupt an ancestor.
-    try { frame.configuration.onObservation(JSON.parse(json(observation)) as DevObservation); } catch { block(frame, "STORAGE_FAILURE"); }
+    try { configuration.onObservation(JSON.parse(json(observation)) as DevObservation); }
+    catch { block(frame, "STORAGE_FAILURE", !frame.closed); }
+  };
+  let body: Promise<DevValue> | undefined;
+  guarded(frame, () => {
+    if (json(encodeDevArguments(frame.bound!, configuration)) !== json(input)) throw devValueError("MUTATED_INPUT");
+    for (const { value: shared, sealed } of frame.trusted) if (json(encodeDevValue(shared, plainCodec(configuration))) !== sealed) throw devValueError("MUTATED_INPUT");
+    // A fetched Response's body is a traced read, which replay cannot supply here.
+    if (value && typeof value === "object" && frame.responses.has(value)) throw devValueError("UNSUPPORTED_VALUE");
+    const encoded = encodeDevCompletion(value, configuration);
+    if (encoded instanceof Promise) body = encoded; else emit(encoded);
   });
-  close(frame);
+  if (!body) { close(frame); return; }
+  // The callable has completed; only its Response body is still being read. The
+  // frame stays pending so a flush waits, but its callers must not.
+  detach(frame);
+  void body.then((encoded) => { if (!frame.blocked) outsideCapture(() => emit(encoded)); })
+    .catch((error: unknown) => block(frame, codeOf(error), false))
+    .then(() => close(frame));
 }
 function ancestors(frame: Capture): Capture[] {
   const result: Capture[] = [];
@@ -300,6 +361,9 @@ function effectArguments(frame: Capture | Replay, operation: string, input: read
     const flag = Object.getOwnPropertyDescriptor(args[1], "flag");
     if (flag && flag.value !== undefined && flag.value !== "r" && flag.value !== "rs") throw devValueError("UNSUPPORTED_EFFECT");
   }
+  // Analysis knows only the method's name. Any other receiver may run project
+  // code, and an adapted option may hide a getter the native method reads.
+  if (DEV_LOCALE_METHODS.has(operation) && (encoded.kind !== "array" || encoded.items[0]?.kind !== "date" || adapted(encoded))) throw devValueError("UNSUPPORTED_VALUE");
   return encoded;
 }
 
@@ -326,7 +390,7 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
     append(frame, { kind: "call", id, operation, arguments: encodedArguments });
     frame.pending++;
   });
-  const settle = (kind: "return" | "throw", value: unknown, settled = false): void => {
+  const settle = (kind: "return" | "throw", value: unknown, settled: DevSettled | false = false): void => {
     let encoded: DevValue | undefined, snapshot: Record<string, unknown> | undefined;
     // Serialize an effect value once; project the same sealed value into ancestors.
     if (!context.blocked) guarded(context, () => {
@@ -347,6 +411,7 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
         if (operation.startsWith("Response.") && args[0] && typeof args[0] === "object") {
           const handle = frame.responses.get(args[0]); if (handle) handle.used = true;
         }
+        if (frame.plainValues && adapted(result)) throw devValueError("UNSUPPORTED_VALUE");
         append(frame, { kind, id, value: result, ...(settled && external ? { settled } : {}) });
       });
     }
@@ -355,6 +420,12 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
   try { result = invoke(); } catch (error) { settle("throw", error); throw error; }
   let promise = false;
   try { promise = nativePromise(result, context.configuration); } catch { block(context, "UNSUPPORTED_VALUE"); }
+  if (!promise && external && awaited && !context.blocked) {
+    let then: unknown;
+    try { then = thenMethod(result, context.configuration); } catch { block(context, "UNSUPPORTED_VALUE"); return result; }
+    // Analysis admits only joined calls, so nothing but the join sees the wrapper.
+    if (typeof then === "function") return lazyThenable(result, then, value => settle("return", value, "lazy"), error => settle("throw", error, "lazy")) as T;
+  }
   if (promise) {
     if (!asynchronous) block(context, "UNSUPPORTED_EFFECT");
     try { trackPromise(result as Promise<unknown>, value => settle("return", value, true), error => settle("throw", error, true)); }
@@ -363,6 +434,39 @@ export function devEffect<T>(frame: RuntimeFrame | undefined, operation: string,
     if (asynchronous && !external) block(context, "UNSUPPORTED_EFFECT");
     settle("return", result);
   }
+  return result;
+}
+
+/** The codec without Value Adapters. */
+function plainCodec({ isProxy }: DevCodecOptions): DevCodecOptions { return isProxy ? { isProxy } : {}; }
+/**
+ * Runs a trusted package export. It is not analyzed, so only data may cross its
+ * boundary: the code around it is analyzed as if every value it handles were data.
+ */
+export function devTrusted<T>(frame: RuntimeFrame | undefined, declaration: string, args: readonly unknown[], native: () => T): T {
+  const context = frame && state.frames.get(frame);
+  if (!context || state.suspended || (context.mode === "capture" && (context.closed || context.blocked))) return native();
+  const codec = plainCodec(context.mode === "capture" ? context.configuration : context.options);
+  const check = (inspect: () => void): void => {
+    try { outsideCapture(inspect); }
+    catch (error) {
+      const code = codeOf(error);
+      if (context.mode === "capture") { block(context, code); return; }
+      context.mismatch ??= Object.assign(new Error(`${code}: trusted ${declaration} exchanged a value replay cannot check`), { code });
+      throw latch(context);
+    }
+  };
+  check(() => { encodeDevValue(args, codec); });
+  let result: T;
+  try { result = withDevContext(frame, native); }
+  catch (error) {
+    check(() => { if (!checkDevResponse(error, codec)) encodeDevValue(error, codec); });
+    throw error;
+  }
+  check(() => {
+    const sealed = json(encodeDevValue(result, codec));
+    if (context.mode === "capture" && result && typeof result === "object") for (const current of ancestors(context)) current.trusted.push({ value: result, sealed });
+  });
   return result;
 }
 
@@ -429,9 +533,16 @@ function replayEffect(frame: Replay, operation: string, args: readonly unknown[]
   if (devExternalDeclaration(operation) !== undefined) {
     // Current source decides whether a promise is joined; the recording decides
     // whether there was one. An unjoined promise would hand the code its value early.
-    const settled = frame.trace.some((event) => event.kind !== "call" && event.id === call.id && event.settled);
+    const settlement = frame.trace.find((event) => event.kind !== "call" && event.id === call.id);
+    const settled = settlement && settlement.kind !== "call" ? settlement.settled : undefined;
     if (settled && !asynchronous) throw latch(frame, { index: frame.cursor - 1, reason: "sequence", expected: call });
-    asynchronous = settled;
+    // The settlement is consumed only if the current source still starts the work.
+    if (settled === "lazy") return Object.freeze({ __proto__: null, then: (resolve: (value: unknown) => void, reject: (error: unknown) => void): void => {
+      if (frame.mismatch || frame.closed) { reject(latch(frame)); return; }
+      frame.pending.set(call.id, { operation, resolve, reject });
+      queueMicrotask(() => pump(frame));
+    } });
+    asynchronous = settled === true;
   }
   if (asynchronous) {
     const promise = new Promise((resolve, reject) => { frame.pending.set(call.id, { operation, resolve, reject }); });
@@ -443,6 +554,8 @@ function replayEffect(frame: Replay, operation: string, args: readonly unknown[]
   const event = frame.trace[frame.cursor];
   if (!event || event.kind === "call" || event.id !== call.id) throw latch(frame);
   frame.cursor++;
+  // This settlement may have been all that held back an earlier pending call.
+  if (frame.pending.size) queueMicrotask(() => pump(frame));
   const value = settlementValue(frame, event, operation);
   if (event.kind === "throw") throw value;
   return value;
@@ -497,8 +610,8 @@ function validateTrace(trace: readonly TraceEvent[], options: DevCodecOptions): 
     } else {
       const operation = pending.get(id as number), settled = keys.includes("settled");
       if ((kind !== "return" && kind !== "throw") || !pending.delete(id as number) || keys.sort().join() !== (settled ? "id,kind,settled,value" : "id,kind,value")) return invalid();
-      if (settled && (own(event, "settled") !== true || devExternalDeclaration(operation!) === undefined)) return invalid();
-      parsed = { kind, id: id as number, value: validateDevValue(own(event, "value")), ...(settled ? { settled } : {}) };
+      if (settled && (![true, "lazy"].includes(own(event, "settled") as DevSettled) || devExternalDeclaration(operation!) === undefined)) return invalid();
+      parsed = { kind, id: id as number, value: validateDevValue(own(event, "value")), ...(settled ? { settled: own(event, "settled") as DevSettled } : {}) };
     }
     bytes += new TextEncoder().encode(json(parsed)).length;
     if (bytes > MAX_OBSERVATION_BYTES) return invalid();

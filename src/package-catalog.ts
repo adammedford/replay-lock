@@ -1,8 +1,6 @@
 import { types as utilTypes } from "node:util";
-import {
-  TrustedPackageConfigurationError,
-  type ReplayLockConfiguration,
-} from "./adapters.js";
+import type { ReplayLockConfiguration } from "./adapters.js";
+import { TrustedPackageConfigurationError } from "./trusted-package-error.js";
 import { isObject } from "./model.js";
 import type { ProjectLockfile } from "./project-lockfile.js";
 

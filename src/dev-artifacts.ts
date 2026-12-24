@@ -4,17 +4,18 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { stdin, stdout } from "node:process";
 import { types } from "node:util";
-import type { DevBlock, DevCandidate, DevCase, DevEnvironment, DevLocator, DevObservation, DevRetentionPolicy, DevRuntimeProfile, DevValue, TraceEvent } from "./dev-contract.js";
-import { devExternalDeclaration } from "./dev-contract.js";
+import type { DevBlock, DevCandidate, DevCase, DevEnvironment, DevLocator, DevObservation, DevRetentionPolicy, DevRuntimeProfile, DevSettled, DevValue, TraceEvent } from "./dev-contract.js";
+import { DEV_LOCALE_METHODS, devExternalDeclaration } from "./dev-contract.js";
 import type { DevRetentionSnapshot } from "./dev-retention.js";
-import { assertDevSafe, validateDevValue } from "./dev-values.js";
+import { assertDevSafe, validateDevArguments, validateDevCompletion, validateDevValue } from "./dev-values.js";
 import { atomicWrite, formatLeafPath, numberLeafPaths, numberLeafValue } from "./model.js";
 import { parseReviewDecision, parseToleranceEpsilon, parseToleranceSelection } from "./review.js";
 
 export const DEV_ARTIFACT_LIMITS = Object.freeze({ maxBytes: 256 * 1024, maxTraceEvents: 10_000, maxPendingUnique: 1_000, maxProjectUnique: 1_000 });
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const idPattern = /^[a-f0-9]{64}$/;
-const operations = new Set(["Math.random", "crypto.randomUUID", "Date.now", "Date", "new Date", "performance.now", "fetch", "Response.json", "Response.text", "Response.arrayBuffer", "fs.readFileSync", "fs.readFile", "process.env", "import.meta.env"]);
+const operations = new Set(["Math.random", "crypto.randomUUID", "Date.now", "Date", "new Date", "performance.now", "fetch", "Response.json", "Response.text", "Response.arrayBuffer", "fs.readFileSync", "fs.readFile", "process.env", "import.meta.env", ...DEV_LOCALE_METHODS,
+]);
 
 function fail(code = "CASE_SCHEMA_UNSUPPORTED"): never {
   throw Object.assign(new Error(code), { code });
@@ -71,8 +72,8 @@ function traceEvents(value: unknown): TraceEvent[] {
       record(event, ["kind", "id", "value"], ["settled"]);
       const operation = pending.get(id), settled = Object.hasOwn(event, "settled");
       if ((event.kind !== "return" && event.kind !== "throw") || !pending.delete(id)) fail();
-      if (settled && (event.settled !== true || !devExternalDeclaration(operation!))) fail();
-      events.push({ kind: event.kind, id, value: valueNode(event.value), ...(settled ? { settled: true } : {}) });
+      if (settled && ((event.settled !== true && event.settled !== "lazy") || !devExternalDeclaration(operation!))) fail();
+      events.push({ kind: event.kind, id, value: valueNode(event.value), ...(settled ? { settled: event.settled as DevSettled } : {}) });
     }
   }
   if (pending.size) fail("INCOMPLETE_OBSERVATION");
@@ -214,7 +215,7 @@ export function parseDevCase(text: string): DevCase {
   if (input.schemaVersion !== 2 || typeof input.caseId !== "string" || !idPattern.test(input.caseId)) fail();
   const target = locator(input.locator);
   const realm = environment(input.environment);
-  const args = valueNode(input.arguments);
+  const args = validateDevArguments(input.arguments);
   if (args.kind !== "array") fail();
   const trace = traceEvents(input.trace);
   const completion = record(input.completion, ["kind", "value"]);
@@ -227,7 +228,7 @@ export function parseDevCase(text: string): DevCase {
   if (typeof provenance.sourceGraphDigest !== "string" || !digestPattern.test(provenance.sourceGraphDigest) || typeof provenance.lockfileDigest !== "string" || !digestPattern.test(provenance.lockfileDigest) || (provenance.captureStatus !== "complete" && provenance.captureStatus !== "partial")) fail();
   const artifact: DevCase = {
     schemaVersion: 2, caseId: input.caseId, locator: target, environment: realm, arguments: args, trace,
-    completion: { kind: completion.kind, value: valueNode(completion.value) }, comparison,
+    completion: { kind: completion.kind, value: validateDevCompletion(completion.value) }, comparison,
     eligibility: { verdict: "replayable", reasonCodes: [...eligibility.reasonCodes] as string[] },
     provenance: { sourceGraphDigest: provenance.sourceGraphDigest, lockfileDigest: provenance.lockfileDigest, runtimeProfile: profile(provenance.runtimeProfile, realm), captureStatus: provenance.captureStatus },
   };
@@ -254,9 +255,9 @@ export function createDevCandidate(observation: DevObservation, lockfileDigest: 
   // Privacy and shape validation precede hashing or filenames.
   const target = locator(observation.locator);
   const realm = environment(observation.environment);
-  const args = valueNode(observation.arguments);
+  const args = validateDevArguments(observation.arguments);
   const trace = traceEvents(observation.trace);
-  valueNode(record(observation.completion, ["kind", "value"]).value);
+  validateDevCompletion(record(observation.completion, ["kind", "value"]).value);
   assertDevSafe({ locator: target, generation: observation.generation, sourceGraphDigest: observation.sourceGraphDigest, runtimeProfile });
   const identity = { locator: target, environment: realm, arguments: args, trace };
   const artifact = parseDevCase(devArtifactJson({

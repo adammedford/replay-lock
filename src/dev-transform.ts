@@ -2,7 +2,7 @@ import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import MagicString from "magic-string";
 import ts from "typescript";
-import { buildDevProject, exportedNames, importedName, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
+import { buildDevProject, exportedNames, importedName, parameterBindings, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
 import { typescriptScriptKind } from "./typescript-script-kind.js";
 import type { DevEnvironment, ResolvedDevOptions, DevTransformOptions, DevTransformResult } from "./dev-contract.js";
 
@@ -72,7 +72,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   const module = project.modules.get(file);
   const targets = project.functions.filter((candidate) => candidate.module === module && candidate.instrument && candidate.problems.size === 0);
   const analysis = {
-    targets: targets.map(({ locator, replayExport, requires }) => ({ locator, replayExport, ...(requires ? { requires } : {}) })),
+    targets: targets.map(({ locator, replayExport, requires, node }) => ({ locator, replayExport, ...(requires ? { requires } : {}), ...parameterBindings(node) })),
     diagnostics: project.analysis.diagnostics.filter((diagnostic) => diagnostic.locator?.module === (module ? path.relative(realpathSync.native(options.root), module.file).split(path.sep).join("/") : "")),
     sourceGraphDigest: project.analysis.sourceGraphDigest,
   };
@@ -82,7 +82,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   if (!externals.length && (!module || targets.length === 0)) return { ...analysis, code: options.code, map: null };
   let prefix = "__replaylock_dev";
   while (options.code.includes(prefix)) prefix += "_";
-  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`, stub = `${prefix}_stub`, namespace = `${prefix}_namespace`;
+  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`, stub = `${prefix}_stub`, trusted = `${prefix}_trusted`, namespace = `${prefix}_namespace`;
   const byNode = new Map(targets.map((candidate) => [candidate.node, candidate]));
   const frames = new Map(targets.map((candidate, index) => [candidate, `${prefix}_frame${index}`]));
   let sequence = 0;
@@ -108,10 +108,11 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     const argumentsText = (node.arguments ?? []).map((argument) => render(argument, candidate)).join(", ");
     const native = ts.isNewExpression(node) ? `new ${binding}[1](...${args})` : `${binding}[1].apply(${binding}[0], ${args})`;
     const frame = frames.get(candidate)!;
-    const traceArguments = operation?.kind === "response" ? `[${binding}[0]]` : args;
+    const traceArguments = operation?.kind === "response" ? `[${binding}[0]]` : operation?.kind === "locale" ? `[${binding}[0], ...${args}]` : args;
+    const trust = ts.isCallExpression(node) ? candidate.trusted.get(node) : undefined;
     const call = operation
       ? `${effect}(${frame}, ${JSON.stringify(operation.operation)}, ${traceArguments}, () => ${native}${operation.kind === "external" && operation.asynchronous ? ", true" : ""})`
-      : `${context}(${frame}, () => ${native})`;
+      : trust ? `${trusted}(${frame}, ${JSON.stringify(trust)}, ${args}, () => ${native})` : `${context}(${frame}, () => ${native})`;
     return `((${binding}, ${args}) => ${call})(${receiver}, [${argumentsText}])`;
   };
   // An arrow has no `arguments`, so its wrapper records its parameters. An
@@ -138,7 +139,8 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
     const metadata = JSON.stringify({ locator: candidate.locator, sourceGraphDigest: analysis.sourceGraphDigest, generation: options.generation, environment: options.environment });
     const body = render(node.body!, candidate);
     const callbackBody = ts.isBlock(node.body!) ? (prologue ? `{ ${prologue}${body.slice(1)}` : body) : `{ ${prologue}return ${body}; }`;
-    const policy = candidate.requires?.includes("plainValues") ? ", { plainValues: true }" : "";
+    const requirements = { ...(candidate.requires?.includes("plainValues") ? { plainValues: true } : {}), ...parameterBindings(node) };
+    const policy = Object.keys(requirements).length ? `, ${JSON.stringify(requirements)}` : "";
     return `{ return ${observe}(${metadata}, ${args}, ${candidate.asynchronous ? "async " : ""}(${frames.get(candidate)}) => ${callbackBody}, ${candidate.asynchronous}${policy}); }`;
   };
   const render = (node: ts.Node, active?: DevFunction): string => {
@@ -155,7 +157,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
         return `${effect}(${frames.get(active)}, ${JSON.stringify(operation.operation)}, [${JSON.stringify(operation.key)}], () => ${node.getText()})`;
       }
       if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && operation) return invocation(node, active, operation);
-      if (ts.isCallExpression(node) && active.calls.has(node)) return invocation(node, active);
+      if (ts.isCallExpression(node) && (active.calls.has(node) || active.trusted.has(node))) return invocation(node, active);
     }
     // A blocked owner may still contain an independently safe stateless child.
     // Its authored body remains untouched except that child's own wrapper.
@@ -185,6 +187,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   for (const [index, item] of externals.entries()) edits.overwrite(item.start, item.end, item.render({ stub, namespace, local: `${prefix}_external${index}` }));
   const helpers = [
     ...(targets.length ? [`observeDevCall as ${observe}`, `withDevContext as ${context}`, `devEffect as ${effect}`] : []),
+    ...(targets.some((candidate) => candidate.trusted.size) ? [`devTrusted as ${trusted}`] : []),
     ...(externals.length ? [`devExternalStub as ${stub}`, `devExternalNamespace as ${namespace}`] : []),
   ];
   const importText = `import { ${helpers.join(", ")} } from ${JSON.stringify(options.runtimeImport ?? "replaylock/dev/runtime")};\n`;

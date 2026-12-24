@@ -6,7 +6,7 @@ import { DETERMINISTIC_INTRINSICS, expressionPath } from "./effect-analyzer.js";
  * shared V1 intrinsic catalog without changing it: V1 assumption fingerprints
  * bind `INTRINSIC_CATALOG_VERSION`, which this catalog never affects.
  */
-export const DEV_CATALOG_VERSION = "5" as const;
+export const DEV_CATALOG_VERSION = "6" as const;
 
 export const DEV_ERROR_CONSTRUCTORS: ReadonlySet<string> = new Set(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "URIError", "EvalError"]);
 export const DEV_CONVERSION_FUNCTIONS: ReadonlySet<string> = new Set(["Number", "String", "Boolean", "BigInt", "parseInt", "parseFloat", "isFinite", "isNaN"]);
@@ -24,7 +24,7 @@ export function devMutatingStatic(name: string): boolean {
   return DEV_MUTATING_STATICS.has(name);
 }
 /** Built-in classes whose construction is deterministic; only `new` is supported. */
-const DEV_CONSTRUCTORS: ReadonlySet<string> = new Set(["Map", "Set", "URL", "URLSearchParams", "RegExp"]);
+const DEV_CONSTRUCTORS: ReadonlySet<string> = new Set(["Map", "Set", "URL", "URLSearchParams", "RegExp", "Response"]);
 export const DEV_AMBIENT_GLOBALS: ReadonlySet<string> = new Set([
   "undefined", "NaN", "Infinity", "Math", "Date", "crypto", "performance", "fetch", "process", "Promise", "globalThis", "window", "self",
   "Array", "Object", "Number", "String", "Boolean", "BigInt", "parseInt", "parseFloat", "isFinite", "isNaN", ...DEV_ERROR_CONSTRUCTORS,
@@ -190,4 +190,4 @@ export const DEV_FRESH_METHODS: ReadonlySet<string> = new Set(["concat", "filter
 export const DEV_FRESH_STATICS: ReadonlySet<string> = new Set(["Array.from", "Array.of", "Object.keys", "Object.values", "Object.entries", "Object.fromEntries", "JSON.parse"]);
 export const DEV_FRESH_CONSTRUCTORS: ReadonlySet<string> = new Set(["Map", "Set", "URLSearchParams"]);
 /** Built-ins that invoke methods of their argument, such as `toJSON` or an iterator. */
-export const DEV_IMPLICIT_CALLERS: ReadonlySet<string> = new Set(["JSON.stringify", "Array.from", "Object.fromEntries", "Map", "Set", "URLSearchParams", "URL", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI"]);
+export const DEV_IMPLICIT_CALLERS: ReadonlySet<string> = new Set(["JSON.stringify", "Array.from", "Object.fromEntries", "Map", "Set", "URLSearchParams", "URL", "Response", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI"]);

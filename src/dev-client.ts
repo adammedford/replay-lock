@@ -1,6 +1,6 @@
 import { configureDevRuntime, flushDevRuntime, runtimeProfile } from "./dev-runtime.js";
 import type { DevActivity, DevAdapter, DevBlock, DevMetadata, DevObservation } from "./dev-contract.js";
-import { assertDevSafe, validateDevValue } from "./dev-values.js";
+import { assertDevSafe, validateDevArguments, validateDevCompletion, validateDevValue } from "./dev-values.js";
 
 interface ClientSettings { session: string; token: string; endpoint: string; adapters?: readonly DevAdapter[] }
 interface Counts { metadata: DevMetadata; invoked: number; completed: number }
@@ -36,8 +36,8 @@ export function startDevClient(settings: ClientSettings): void {
           const observation = entry.observation;
           if (Object.keys(observation).some(key => !["locator", "environment", "generation", "sourceGraphDigest", "arguments", "trace", "completion"].includes(key))) throw new Error();
           assertDevSafe({ locator: observation.locator, environment: observation.environment, generation: observation.generation, sourceGraphDigest: observation.sourceGraphDigest });
-          validateDevValue(entry.observation.arguments);
-          validateDevValue(entry.observation.completion.value);
+          validateDevArguments(entry.observation.arguments);
+          validateDevCompletion(entry.observation.completion.value);
           if (!["return", "throw"].includes(observation.completion.kind) || Object.keys(observation.completion).some(key => !["kind", "value"].includes(key))) throw new Error();
           for (const event of entry.observation.trace) {
             if (!["call", "return", "throw"].includes(event.kind) || Object.keys(event).some(key => !(event.kind === "call" ? ["kind", "id", "operation", "arguments"] : ["kind", "id", "value", "settled"]).includes(key))) throw new Error();

@@ -1,4 +1,4 @@
-import type { DevAdapter, DevCodecOptions, DevValue } from "./dev-contract.js";
+import type { DevAdapter, DevBinding, DevCodecOptions, DevValue } from "./dev-contract.js";
 
 /** Limits apply before any persistence or content-derived identity is possible. */
 export const DEV_VALUE_LIMITS = Object.freeze({ depth: 20, nodes: 10_000, bytes: 256 * 1024 });
@@ -28,13 +28,16 @@ const secretValuePatterns = [
   /https?:\/\/[^/\s]+:[^/\s]+@/i,
   /\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/,
 ];
+// Declared database calls can return stored password hashes, which the shared
+// patterns above do not describe.
+const passwordHashPattern = /\$2[abxy]\$\d\d\$[./A-Za-z0-9]{53}|\$argon2(?:id|i|d)\$|\$scrypt\$/;
 function safeKey(key: string): void {
   safeString(key);
   if (secretKeyPattern.test(key.replace(/[^a-z0-9]/gi, "").toLocaleLowerCase("en-US"))) fail("SENSITIVE_VALUE");
 }
 function safeString(value: string): void {
   if (value.length > DEV_VALUE_LIMITS.bytes) fail("OVERSIZED_OBSERVATION");
-  if (secretValuePatterns.some((pattern) => pattern.test(value))) fail("SENSITIVE_VALUE");
+  if (passwordHashPattern.test(value) || secretValuePatterns.some((pattern) => pattern.test(value))) fail("SENSITIVE_VALUE");
 }
 
 const errorTypes = new Map<object, string>([
@@ -61,6 +64,101 @@ const formDataEntries = NativeFormData?.prototype.entries;
 function formDataIntact(): boolean {
   return Reflect.ownKeys(NativeFormData!.prototype).length === formDataMethods.length
     && formDataMethods.every(([key, method]) => Object.getOwnPropertyDescriptor(NativeFormData!.prototype, key)?.value === method);
+}
+/** The realm's Response when this module loads; its accessors are only ever called through these references. */
+const NativeResponse = (globalThis as { Response?: typeof Response }).Response;
+const responseGetters = new Map((["status", "statusText", "headers", "body", "bodyUsed", "type", "url", "redirected"] as const)
+  .map((key) => [key, NativeResponse && Object.getOwnPropertyDescriptor(NativeResponse.prototype, key)?.get] as const));
+const cloneResponse = NativeResponse?.prototype.clone;
+const headerEntries = (globalThis as { Headers?: typeof Headers }).Headers?.prototype.entries;
+const RESPONSE_BODY_MS = 250;
+const nullBodyStatuses = new Set([101, 204, 205, 304]);
+type DevResponse = Extract<DevValue, { kind: "response" }>;
+
+function safeHeader(name: string, value: string): void {
+  safeKey(name); safeString(value);
+  if (/(?:^|-)(?:token|session)(?:$|-)/.test(name)) fail("SENSITIVE_VALUE");
+  // A redirect carries one-time codes and tokens in its URL.
+  if (name === "location" || name === "content-location") for (const part of value.split(/[?#]/).slice(1)) for (const [key] of new URLSearchParams(part)) {
+    safeKey(key);
+    if (/^(?:code|otp|state|token)$/i.test(key)) fail("SENSITIVE_VALUE");
+  }
+}
+/** A body is text, so the property-name rules apply only once it is parsed. */
+function safeBody(text: string, type: string): void {
+  safeString(text);
+  if (/^application\/x-www-form-urlencoded\b/i.test(type)) for (const [key, value] of new URLSearchParams(text)) { safeKey(key); safeString(value); }
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { return; }
+  const visit = (value: unknown): void => {
+    if (typeof value === "string") safeString(value);
+    else if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) { if (!Array.isArray(value)) safeKey(key); visit(item); }
+  };
+  visit(parsed);
+}
+function sealResponse(head: Omit<DevResponse, "body">, body: string | null): DevResponse {
+  const type = head.headers.find((header) => header.name === "content-type")?.value ?? "";
+  // A FormData body gets a random boundary.
+  if (/^multipart\//i.test(type) || (body !== null && nullBodyStatuses.has(head.status))) fail();
+  if (body !== null) safeBody(body, type);
+  const node: DevResponse = { ...head, body };
+  if (new TextEncoder().encode(JSON.stringify(node)).length > DEV_VALUE_LIMITS.bytes) fail("OVERSIZED_OBSERVATION");
+  return node;
+}
+/** Everything about a Response except its body, or undefined for any other value. Refuses one that cannot be recorded faithfully. */
+function responseHead(value: unknown, options: DevCodecOptions): Omit<DevResponse, "body"> | undefined {
+  if (!NativeResponse || !value || typeof value !== "object" || options.isProxy?.(value) || Object.getPrototypeOf(value) !== NativeResponse.prototype) return undefined;
+  if (!headerEntries || !cloneResponse || [...responseGetters.values()].some((getter) => !getter)) fail();
+  const internal = Reflect.ownKeys(new NativeResponse());
+  if (Reflect.ownKeys(value).some((key) => !internal.includes(key))) fail();
+  const get = (key: "status" | "statusText" | "headers" | "body" | "bodyUsed" | "type" | "url" | "redirected"): unknown => responseGetters.get(key)!.call(value);
+  // Fetched, opaque and error responses are not values the callable built.
+  if (get("type") !== "default" || get("url") !== "" || get("redirected") || get("bodyUsed") || (get("body") as ReadableStream | null)?.locked) fail();
+  const status = get("status") as number, statusText = get("statusText") as string;
+  safeString(statusText);
+  const headers = [...headerEntries.call(get("headers") as Headers)].map(([name, value]) => { safeHeader(name, value); return { name, value }; });
+  return { kind: "response", status, statusText, headers };
+}
+/** Whether a value is a Response; throws for one that may not be recorded. Never reads its body. */
+export function checkDevResponse(value: unknown, options: DevCodecOptions = {}): boolean {
+  return coded(() => responseHead(value, options) !== undefined);
+}
+async function readBody(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const reader = stream.getReader(), chunks: Uint8Array[] = [];
+  let size = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(devValueError("UNSUPPORTED_VALUE")), RESPONSE_BODY_MS); });
+  late.catch(() => {});
+  try {
+    for (;;) {
+      const { done, value } = await Promise.race([reader.read(), late]);
+      if (done) break;
+      if (!(value instanceof Uint8Array)) fail();
+      size += value.byteLength; chunks.push(value);
+      if (size > DEV_VALUE_LIMITS.bytes || chunks.length > DEV_VALUE_LIMITS.nodes) fail("OVERSIZED_OBSERVATION");
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    // Lossy decoding would make different bodies look equal.
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error && typeof error === "object" && codedErrors.has(error) ? error : devValueError("UNSUPPORTED_VALUE");
+  } finally { clearTimeout(timer); }
+}
+/**
+ * Encodes a completion, which may be a whole Response. Its status and headers
+ * are read, and its body cloned, before this returns; only reading the clone is
+ * asynchronous.
+ */
+export function encodeDevCompletion(value: unknown, options: DevCodecOptions = {}): DevValue | Promise<DevValue> {
+  return coded(() => {
+    const head = responseHead(value, options);
+    if (!head) return encode(value, options);
+    if (responseGetters.get("body")!.call(value) === null) return sealResponse(head, null);
+    const body = responseGetters.get("body")!.call(cloneResponse!.call(value as Response)) as ReadableStream<Uint8Array>;
+    return readBody(body).then((text) => coded(() => sealResponse(head, text)));
+  });
 }
 function data(value: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
@@ -137,10 +235,53 @@ function validateAdapters(adapters: readonly DevAdapter[]): readonly DevAdapter[
   return adapters;
 }
 
+/** Arguments reduced to what the parameters bind, holding the bound values by reference. */
+export interface DevBoundArguments { readonly values: readonly unknown[]; readonly partial: WeakSet<object> }
+/**
+ * Reads the argument rather than the bound locals: a local already holds its
+ * default, so recording it would hide an edit to that default.
+ */
+export function bindDevArguments(args: readonly unknown[], bindings: readonly DevBinding[] | undefined, options: DevCodecOptions = {}): DevBoundArguments {
+  const partial = new WeakSet<object>();
+  if (!bindings) return { values: args, partial };
+  return coded(() => ({ partial, values: args.map((value, index) => {
+    const names = bindings[index];
+    if (!names || !value || typeof value !== "object") return value;
+    if (options.isProxy?.(value)) fail();
+    // Any other object keeps its ordinary encoding, or its refusal.
+    if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+    if (Reflect.ownKeys(value).every((key) => typeof key === "string" && names.includes(key))) return value;
+    const bound = {};
+    for (const name of names) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, name);
+      // An inherited property is not data the case could restore.
+      if (!descriptor && name in Object.prototype) return value;
+      if (descriptor && (!("value" in descriptor) || !descriptor.enumerable || !descriptor.configurable || !descriptor.writable)) fail();
+      Object.defineProperty(bound, name, { value: descriptor?.value as unknown, writable: true, enumerable: true, configurable: true });
+    }
+    partial.add(bound);
+    return bound;
+  }) }));
+}
+export function encodeDevArguments(bound: DevBoundArguments, options: DevCodecOptions = {}): DevValue {
+  return coded(() => encode(bound.values, options, bound.partial));
+}
+/** The first thing the current parameters read that the recording left out. */
+export function unrecordedDevArgument(value: DevValue, bindings: readonly DevBinding[] | undefined): string | undefined {
+  if (value.kind !== "array") return undefined;
+  for (const [index, item] of value.items.entries()) {
+    if (item.kind !== "bound") continue;
+    const names = bindings?.[index];
+    if (!names) return `all of arguments[${index}]`;
+    const missing = names.find((name) => !item.entries.some((entry) => entry.key === name));
+    if (missing !== undefined) return `arguments[${index}].${missing}`;
+  }
+  return undefined;
+}
 export function encodeDevValue(value: unknown, options: DevCodecOptions = {}): DevValue {
   return coded(() => encode(value, options));
 }
-function encode(value: unknown, options: DevCodecOptions): DevValue {
+function encode(value: unknown, options: DevCodecOptions, partial?: WeakSet<object>): DevValue {
   const adapters = validateDevAdapters(options.adapters ?? []);
   let nodes = 0;
   const charge = byteBudget();
@@ -224,7 +365,7 @@ function encode(value: unknown, options: DevCodecOptions): DevValue {
       return { kind: "error", name: errorName, message, fields };
     }
     if (prototype !== Object.prototype) fail();
-    return { kind: "record", entries: keys(value).map(key => {
+    return { kind: partial?.has(value) ? "bound" : "record", entries: keys(value).map(key => {
       safeKey(key);
       charge(JSON.stringify(key));
       const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
@@ -241,7 +382,36 @@ function encode(value: unknown, options: DevCodecOptions): DevValue {
 export function validateDevValue(value: unknown): DevValue {
   return coded(() => validate(value));
 }
-function validate(value: unknown): DevValue {
+/** A call's recorded arguments, whose items may be reduced to what the parameters bind. */
+export function validateDevArguments(value: unknown): DevValue {
+  return coded(() => validate(value, true));
+}
+/** A completion, which may be a whole Response. */
+export function validateDevCompletion(value: unknown): DevValue {
+  return coded(() => {
+    if (!value || typeof value !== "object" || data(value, "kind") !== "response") return validate(value);
+    const shape = (input: unknown, expected: string): object => {
+      if (!input || typeof input !== "object" || Object.getPrototypeOf(input) !== Object.prototype || keys(input).join() !== expected) fail();
+      return input;
+    };
+    shape(value, "body,headers,kind,status,statusText");
+    const status = data(value, "status"), statusText = data(value, "statusText"), body = data(value, "body");
+    if (!Number.isInteger(status) || (status as number) < 200 || (status as number) > 599 || typeof statusText !== "string" || (body !== null && typeof body !== "string")) fail();
+    safeString(statusText);
+    let previous = "";
+    const headers = dense(data(value, "headers")).map((entry) => {
+      shape(entry, "name,value");
+      const name = data(entry as object, "name"), text = data(entry as object, "value");
+      // Headers sorts names and joins repeats, so each appears once.
+      if (typeof name !== "string" || typeof text !== "string" || !/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name) || name <= previous) fail();
+      previous = name;
+      safeHeader(name, text);
+      return { name, value: text };
+    });
+    return sealResponse({ kind: "response", status: status as number, statusText, headers }, body);
+  });
+}
+function validate(value: unknown, argumentList = false): DevValue {
   let nodes = 0;
   const charge = byteBudget();
   const seen = new WeakSet<object>();
@@ -290,6 +460,7 @@ function validate(value: unknown): DevValue {
         unbase64(value); return { kind, type: node.type, value };
       }
       case "array": return { kind, items: dense(object(input, ["kind", "items"]).items).map(v => visit(v, depth + 1, allowAdapter)) };
+      case "bound": if (!argumentList || depth !== 1) fail(); return { kind, entries: fields(object(input, ["kind", "entries"]).entries) };
       case "record": return { kind, entries: fields(object(input, ["kind", "entries"]).entries) };
       case "formData": return { kind, entries: dense(object(input, ["kind", "entries"]).entries).map((entry) => {
         if (++nodes > DEV_VALUE_LIMITS.nodes) fail("OVERSIZED_OBSERVATION");
@@ -323,10 +494,11 @@ export function decodeDevValue(value: unknown, options: DevCodecOptions = {}): u
   return coded(() => decode(value, options));
 }
 function decode(value: unknown, options: DevCodecOptions): unknown {
-  const root = validateDevValue(value), adapters = validateDevAdapters(options.adapters ?? []);
+  const root = validateDevArguments(value), adapters = validateDevAdapters(options.adapters ?? []);
   const visit = (node: DevValue): unknown => {
     switch (node.kind) {
       case "undefined": return undefined;
+      case "response": return fail();
       case "null": return null;
       case "number": case "boolean": case "string": return node.value;
       case "date": return new Date(node.value);
@@ -337,7 +509,7 @@ function decode(value: unknown, options: DevCodecOptions): unknown {
         const Buffer = bufferType(); if (!Buffer) fail("RUNTIME_PROFILE_MISMATCH"); return Buffer.from(bytes);
       }
       case "array": return node.items.map(visit);
-      case "record": return Object.fromEntries(node.entries.map(e => [e.key, visit(e.value)]));
+      case "record": case "bound": return Object.fromEntries(node.entries.map(e => [e.key, visit(e.value)]));
       case "formData": {
         if (!NativeFormData) fail("RUNTIME_PROFILE_MISMATCH");
         if (!formDataIntact()) fail();

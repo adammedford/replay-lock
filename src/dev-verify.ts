@@ -12,7 +12,7 @@ import { analyzeDevProject, createDevProjectCache } from "./dev-transform.js";
 import { installed } from "./dev-analysis.js";
 import { resolveCallableModuleLocator } from "./callable-locator.js";
 import { findProjectConfiguration } from "./project-configuration.js";
-import { assertDevSafe } from "./dev-values.js";
+import { assertDevSafe, unrecordedDevArgument } from "./dev-values.js";
 import { makeStateDirectory } from "./model.js";
 
 function failure(code: string, detail: string): never { throw Object.assign(new Error(`${code}: ${detail}`), { code }); }
@@ -98,6 +98,8 @@ export async function preflightDevCases(root: string, cases: readonly DevCase[],
       failure(diagnostic ? "REPLAY_SAFETY_REGRESSION" : "ORPHANED_CALLABLE", `${target}${diagnostic ? ` (${diagnostic.code})` : ""}`);
     }
     if (discovered.requires?.includes("plainValues") && containsAdapter(artifact)) failure("REPLAY_SAFETY_REGRESSION", `${target} (UNSUPPORTED_VALUE)`);
+    const unrecorded = unrecordedDevArgument(artifact.arguments, discovered.bindings);
+    if (unrecorded) failure("ARGUMENT_NOT_RECORDED", `${target} reads ${unrecorded}, which this case did not record; record it again`);
     const transformed = project.transform({ root, id: absolute, code: await readFile(absolute, "utf8"), environment: artifact.environment, generation: "verify", options, replay: true });
     if (!transformed.targets.some((entry) => identity(entry) === identity(artifact) && entry.replayExport === discovered.replayExport)) failure("REPLAY_SAFETY_REGRESSION", target);
     if (artifact.environment === "node" && !/^v?22\./.test(process.version)) failure("RUNTIME_PROFILE_MISMATCH", "Node 22 is required");
@@ -395,17 +397,19 @@ for (const [index, artifact] of cases.entries()) test(artifact.caseId, async () 
   const callable = module[targets[index].replayExport];
   if (typeof callable !== 'function') throw new Error('ORPHANED_CALLABLE');
   const args = decodeDevValue(artifact.arguments, codec);
+  const sealed = JSON.stringify(encodeDevValue(args, codec));
   let difference;
   try { await replayDevTrace(artifact.trace, async () => {
     let kind = 'return', value;
     try { value = await callable(...args); }
     catch (error) { kind = 'throw'; value = error; }
-    difference = describeDevCompletionDifference(artifact, { kind, value }, codec);
+    difference = await describeDevCompletionDifference(artifact, { kind, value }, codec);
   }, codec); }
   catch (error) {
     if (error?.code === 'TRACE_MISMATCH') throw new Error(describeDevTraceDifference(artifact, error.difference));
     throw error;
   }
+  if (JSON.stringify(encodeDevValue(args, codec)) !== sealed) throw new Error('MUTATED_INPUT: ' + artifact.locator.module + ' changed its arguments during replay');
   if (difference) throw new Error(difference);
 });
 `;

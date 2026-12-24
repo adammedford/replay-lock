@@ -1,6 +1,9 @@
 import { types as utilTypes } from "node:util";
 import type { DevOptions } from "./dev-contract.js";
 import type { BuiltInValue } from "./canonical.js";
+import { TrustedPackageConfigurationError, type TrustedPackageDiagnosticCode } from "./trusted-package-error.js";
+
+export { TrustedPackageConfigurationError, type TrustedPackageDiagnosticCode };
 
 export type ReplayValue = BuiltInValue;
 
@@ -37,21 +40,6 @@ export interface TrustedPackage {
 export interface ReplayLockConfiguration extends DevOptions {
   readonly valueAdapters: readonly ValueAdapter[];
   readonly trustedPackages: readonly TrustedPackage[];
-}
-
-export type TrustedPackageDiagnosticCode =
-  | "TRUSTED_PACKAGE_DEFINITION_INVALID"
-  | "TRUSTED_PACKAGE_ID_DUPLICATE"
-  | "TRUSTED_PACKAGE_VERSION_RANGE_INVALID";
-
-export class TrustedPackageConfigurationError extends Error {
-  constructor(
-    readonly code: TrustedPackageDiagnosticCode,
-    message: string,
-  ) {
-    super(`${code}: ${message}`);
-    this.name = "TrustedPackageConfigurationError";
-  }
 }
 
 export interface ValueAdapterRegistry {

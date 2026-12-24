@@ -1,6 +1,8 @@
 import { createServer, loadConfigFromFile, type Alias, type ResolvedConfig } from "vite";
 import { findProjectConfiguration } from "./project-configuration.js";
 import { isDevExternalDeclaration } from "./dev-contract.js";
+import { validateTrustedPackages } from "./package-catalog.js";
+import type { ReplayLockConfiguration } from "./adapters.js";
 import type { DevAdapter, DevEnvironment, DevOptions, DevRetentionPolicy, ResolvedDevOptions } from "./dev-contract.js";
 
 export function resolveDevRetention(input?: false | Partial<DevRetentionPolicy>): false | DevRetentionPolicy {
@@ -60,7 +62,9 @@ export function resolveDevOptions(input: DevOptions = {}): ResolvedDevOptions {
   }
   const external = strings(effects.external, []);
   if (external.some(item => !isDevExternalDeclaration(item))) throw new Error("INVALID_POLICY: effects.external entries must be \"<specifier>#<export>\"");
+  const { entries: trustedPackages } = validateTrustedPackages(input as ReplayLockConfiguration);
   return {
+    ...(trustedPackages.length ? { trustedPackages } : {}),
     ...(replay ? { replay: { environment: { ...environment } } } : {}),
     capture: {
       mode: capture.mode ?? "automatic",
