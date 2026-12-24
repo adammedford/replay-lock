@@ -2,10 +2,10 @@
 
 Evidence for [#107](https://github.com/adammedford/replay-lock/issues/107), the go/no-go ticket of the [declared external calls spec](../plans/declared-external-calls.md). The pinned pilot declares `react-router#useFormAction` and `react-router#useNavigation` and records `useIsPending` from `app/utils/misc.tsx`. Evidence: [epic-external-2026-12-23.json](epic-external-2026-12-23.json), schema 3, checked by `test/acceptance/dev-pilots.test.mjs`.
 
-- `replaylock-0.1.0.tgz`, SHA-256 `e00b6a78ffb4b7109efc380799166e17652831ee0d26cd9a2a01996a553f2568`, built from `0e3e4da`
+- `replaylock-0.1.0.tgz`, SHA-256 `e00b6a78ffb4b7109efc380799166e17652831ee0d26cd9a2a01996a553f2568`, built from `dafd97d`
 - Epic Stack at `8473afd`, Node 22.19.0, macOS arm64, five workflows, scripted review
 
-Three things changed after the run. The report validator accepted only `TRACE_MISMATCH` for argument mutants, while the CLI prints `EFFECT_TRACE_MISMATCH`; the validator was corrected and the report was not edited. Later, `046ea63` made analysis faster; its targets and diagnostics for this workspace are byte-identical to the previous commit's. Later fixes stopped project code from being taken for a declared external when names meet through `export *` or a nested package's `#` import; analysis of this workspace is again byte-identical.
+Three things changed after the run. The report validator accepted only `TRACE_MISMATCH` for argument mutants, while the CLI prints `EFFECT_TRACE_MISMATCH`; the validator was corrected and the report was not edited. Later, `df6b991` made analysis faster; its targets and diagnostics for this workspace are byte-identical to the previous commit's. Later fixes stopped project code from being taken for a declared external when names meet through `export *` or a nested package's `#` import; analysis of this workspace is again byte-identical.
 
 ## Result
 
@@ -67,7 +67,7 @@ Four five-pair runs on the final analysis code, against the [adopted budget](res
 | [3](epic-external-latency/run-3.json) | 977 | 56 | 1,367 | Pass |
 | [4](epic-external-latency/run-4.json) | 893 | 65 | 1,361 | Pass |
 
-The result is mixed: one run failed and three passed. The machine was not idle: an unrelated job ran during at least the last three runs, and run 1 ended with the highest load average (13.5). No run was made on an idle machine, so this does not show that the budget is reliably met. An earlier run, before `046ea63`, added 4,248 ms per visible edit.
+The result is mixed: one run failed and three passed. The machine was not idle: an unrelated job ran during at least the last three runs, and run 1 ended with the highest load average (13.5). No run was made on an idle machine, so this does not show that the budget is reliably met. An earlier run, before `df6b991`, added 4,248 ms per visible edit.
 
 `main` at `0867957` does not meet the edit budget. In a separate interleaved comparison under load (two rounds of four edits each), a visible edit took 10.6–14.3 s on `main`, 2.3–3.6 s on this branch without declarations, 2.4–3.5 s with them, and 0.2–0.3 s with ReplayLock disabled. The cost came from a check that re-read a whole file for every variable. Declaring the hooks added no measurable cost to an edit.
 

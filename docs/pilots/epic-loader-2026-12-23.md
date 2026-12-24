@@ -2,7 +2,7 @@
 
 Evidence for [#108](https://github.com/adammedford/replay-lock/issues/108), part of the [declared external calls spec](../plans/declared-external-calls.md). The target is `app/routes/users/$username/index.tsx#loader`, which reads a user through Prisma, throws a 404 `Response` when there is none, and formats a date for the server's locale. Evidence: [epic-loader-2026-12-23.json](epic-loader-2026-12-23.json), schema 4, checked by `test/acceptance/dev-pilots.test.mjs`.
 
-- `replaylock-0.1.0.tgz`, SHA-256 `2aeb6926f033a56cc77c9342d117c6fbb172070826646462f8483975197dbba5`, built from `9d88747`
+- `replaylock-0.1.0.tgz`, SHA-256 `2aeb6926f033a56cc77c9342d117c6fbb172070826646462f8483975197dbba5`, built from `869035b`
 - Epic Stack at `8473afd`, Node 22.19.0, macOS arm64, six workflows, scripted review
 
 ## Eligibility

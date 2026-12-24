@@ -1,6 +1,6 @@
 # Eligibility of Epic Stack's authentication targets (2026-12-23)
 
-Report-only measurement for [#109](https://github.com/adammedford/replay-lock/issues/109), taken before any runtime work, on ReplayLock `abc9616` and Epic Stack at `8473afd`. "Eligible" means analysis accepts the callable. It does not mean that its calls can be recorded: `Request` arguments, argument references and the `TypedSql` adapter are not built yet.
+Report-only measurement for [#109](https://github.com/adammedford/replay-lock/issues/109), taken before any runtime work, on ReplayLock `9944ba3` and Epic Stack at `8473afd`. "Eligible" means analysis accepts the callable. It does not mean that its calls can be recorded: `Request` arguments, argument references and the `TypedSql` adapter are not built yet.
 
 All rows start from the [#108 configuration](epic-loader-2026-12-23.md) (26 eligible callables per realm).
 
