@@ -1,17 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rm, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fixture, put, command, digest } from '../helpers/dev-fixture.mjs';
-import { createDevCandidate, toDevCase, devArtifactJson } from '../../dist/dev-artifacts.js';
+import { fixture, put } from '../helpers/dev-fixture.mjs';
+import { edit, recorder, refusal } from '../helpers/dev-recording.mjs';
 import { encodeDevCompletion, encodeDevValue, validateDevArguments, validateDevCompletion, validateDevValue } from '../../dist/dev-values.js';
-import { configureDevRuntime, devEffect, flushDevRuntime, replayDevTrace, runtimeProfile } from '../../dist/dev-runtime.js';
-import { transformDevSource } from '../../dist/dev-transform.js';
+import { devEffect, replayDevTrace } from '../../dist/dev-runtime.js';
 import { analyzeDevProject } from '../../dist/dev-analysis.js';
 import { resolveDevOptions } from '../../dist/dev-options.js';
 
-const runtimeImport = new URL('../../dist/dev-runtime.js', import.meta.url).href;
 /** A lazy query client, as database libraries provide: the query starts when `then` is called. */
 const database = `
   export const log = [];
@@ -48,43 +46,7 @@ export async function target({ params }) {
 }`;
 const request = username => ({ params: { username }, request: new Request('http://localhost/'), context: { get() {} } });
 
-function transform(root, source, options = configuration) {
-  return transformDevSource({ root, id: path.join(root, 'src/target.js'), code: source, environment: 'node', generation: 'test', options: resolveDevOptions(options), runtimeImport });
-}
-const refusal = (result) => result.diagnostics.find(item => item.locator?.namePath[0] === 'target')?.code;
-let outputs = 0;
-/** Runs one live call of the transformed module in this process. */
-async function record(root, source, args, options = configuration) {
-  await put(root, 'src/target.js', source);
-  const transformed = transform(root, source, options);
-  assert.ok(transformed.targets.some(item => item.locator.namePath[0] === 'target'), JSON.stringify(transformed.diagnostics));
-  const file = path.join(root, 'src', `recorded-${outputs++}.mjs`);
-  await writeFile(file, transformed.code);
-  const module = await import(pathToFileURL(file).href);
-  const observations = [], blocks = [];
-  configureDevRuntime({ onObservation: value => observations.push(value), onBlock: value => blocks.push(value.code ?? value) });
-  let result, thrown;
-  try { result = await module.target(...args); } catch (error) { thrown = error; }
-  await flushDevRuntime(); configureDevRuntime(undefined);
-  await rm(file);
-  return { observation: observations.find(item => item.locator.namePath[0] === 'target'), blocks: JSON.stringify(blocks), result, thrown };
-}
-async function saved(root, observation, options = configuration) {
-  assert.ok(observation);
-  const { locator, arguments: args, trace, completion } = observation;
-  const artifact = toDevCase(createDevCandidate({ locator, sourceGraphDigest: digest, generation: 'test', environment: 'node', arguments: args, trace, completion }, digest, runtimeProfile('node')));
-  await put(root, `.replaylock/cases/${artifact.caseId}.json`, devArtifactJson(artifact));
-  await put(root, 'replaylock.config.js', `export default ${JSON.stringify(options)};`);
-  return artifact;
-}
-/** Verifies the saved cases against one edit of the source. */
-async function verify(root, source, status, pattern) {
-  await put(root, 'src/target.js', source);
-  const result = await command(root, ['verify']);
-  assert.equal(result.status, status, result.output);
-  if (pattern) assert.match(result.output, pattern);
-}
-function edit(source, from, to) { assert.ok(source.includes(from)); return source.replace(from, to); }
+const { transform, record, saved, verify } = recorder(configuration);
 
 test('a database-backed loader records a found and a missing user, and replays without its database', { timeout: 240000 }, async t => {
   const root = await fixture(t, files);
@@ -130,6 +92,23 @@ test('a rest pattern, a plain parameter and an exact match record the whole argu
   assert.equal(mutated?.observation, undefined);
   assert.throws(() => validateDevValue({ kind: 'bound', entries: [] }), /UNSUPPORTED_VALUE/);
   assert.throws(() => validateDevArguments({ kind: 'array', items: [{ kind: 'array', items: [{ kind: 'bound', entries: [] }] }] }), /UNSUPPORTED_VALUE/);
+});
+
+test('a function that declares no parameters records nothing of the object passed to it', async t => {
+  const root = await fixture(t, files);
+  const source = 'export function target() { return 1; }';
+  const context = { params: { id: '1' }, context: new Map(), next() {} };
+  const { observation, blocks } = await record(root, source, [context]);
+  assert.equal(blocks, '[]');
+  assert.deepEqual(observation.arguments.items, [{ kind: 'bound', entries: [] }]);
+  await saved(root, observation);
+  await verify(root, source, 0);
+  await verify(root, edit(source, 'return 1', 'return 2'), 1, /OUTPUT_MISMATCH/);
+  await verify(root, edit(source, 'target()', 'target({ params })'), 2, /ARGUMENT_NOT_RECORDED.*arguments\[0\]\.params/);
+  await verify(root, edit(source, 'target()', 'target(args)'), 2, /ARGUMENT_NOT_RECORDED.*all of arguments\[0\]/);
+  // Anything but a plain object keeps its encoding or its refusal.
+  assert.deepEqual((await record(root, source, [1])).observation.arguments.items, [{ kind: 'number', value: 1 }]);
+  assert.match((await record(root, source, [new Map()])).blocks, /UNSUPPORTED_VALUE/);
 });
 
 test('trust applies only to the installed version the lockfile pins', async t => {

@@ -45,7 +45,7 @@ Automatic selection includes supported module exports, private module functions,
 
 Parameters may use destructuring patterns and defaults that are literal data (such as `({ page = 1 } = {})` or `(separator = ", ")`), including module constants initialized with inert literal data, because they bind before capture begins. Computed pattern keys and effectful or mutable-binding defaults are unsupported. Stable `var`/`let` function bindings are eligible only when the binding is never reassigned. Recording keeps argument values as passed, before any default applies, and replay applies the current defaults. An error thrown while binding parameters happens before capture and is not recorded.
 
-An argument bound by an object pattern, such as the `({ params })` of a route loader, is recorded as only the properties the pattern names, so a `Request` or a context object beside them does not block the recording. This applies to the top level of a plain-object argument: the named properties are recorded whole. A pattern with a rest element, an array pattern, and an ordinary parameter record the whole argument. If the function later reads a property the case did not record, `verify` exits `2` with `ARGUMENT_NOT_RECORDED`; record it again. A named property that is an accessor blocks the recording with `UNSUPPORTED_VALUE`.
+An argument bound by an object pattern, such as the `({ params })` of a route loader, is recorded as only the properties the pattern names, so a `Request` or a context object beside them does not block the recording. This applies to the top level of a plain-object argument: the named properties are recorded whole. A function that declares no parameters records nothing of a plain object passed to it, as frameworks do for a loader that ignores its arguments. A pattern with a rest element, an array pattern, and an ordinary parameter record the whole argument. If the function later reads a property the case did not record, `verify` exits `2` with `ARGUMENT_NOT_RECORDED`; record it again. A named property that is an accessor blocks the recording with `UNSUPPORTED_VALUE`.
 
 A function is eligible only when every function it can run is analyzed as a call. Anonymous functions and methods in its body, and project or built-in functions used as values rather than called, report `FUNCTION_VALUE`: a `toString`, `valueOf`, iterator, or callback can be invoked implicitly, outside effect interception. Reading host state that is not a traced effect, such as `process.argv`, `process.platform`, an unknown member of `Math`, or a Node builtin other than the traced `fs`, `crypto`, and `perf_hooks` reads, reports `AMBIENT_STATE`.
 
@@ -62,6 +62,7 @@ Imports resolve as Vite resolves them in development: package `exports` and `#` 
 Module initialization runs whenever a module is imported, including when `verify` imports a case's module, so each module-scope effect makes ineligible exactly what can observe it:
 
 - A global effect makes every function in its module, and in every module that imports it, ineligible: logging, I/O, network, timers and listeners, dynamic code evaluation, `import()`, top-level `await`, writing to a built-in, a prototype, or a host global such as `window.onerror`, and passing the global object or a built-in to unknown code. A side-effect-only import (`import "./setup"`) of a module with global or unbound effects, or of a module that does not resolve, counts as a global effect of the importer.
+- In the browser, project code that reads `process` while loading counts as a global effect, because the read throws there. `process.env.NODE_ENV`, names your Vite `define` supplies, and reads behind a `typeof process` test do not count; a polyfill plugin is not recognized. This typically affects a route file's browser functions: the framework removes its server imports from the page, but `verify` loads the file as written.
 - An unbound statement, such as a top-level `register("plugin")` call or a conventionally private global registration like `window.__version = "1"`, makes every function in its module and every reference to that module's bindings ineligible.
 - An effect in one declaration's initializer, such as `const bootedAt = Date.now()`, `const schema = z.object({ ... })`, or `const { API_URL } = process.env`, makes only references to that declaration ineligible. So does defining, freezing or sealing properties of an object the initializer itself creates from plain literals, as bundlers do for namespace objects (`Object.freeze(Object.defineProperty({ ... }, Symbol.toStringTag, { value: "Module" }))`), and reading a built-in object's keys with `Object.keys`, `getOwnPropertyNames`, `hasOwn` or `isFrozen`. This includes references through other initializers, re-exports, and namespace imports. An unresolved named, default, or namespace import likewise affects only references to its bindings.
 
@@ -148,7 +149,7 @@ Direct calls (`useNavigation()`) and static member chains (`session.user.name(..
 | A declared call inside code ReplayLock does not instrument, such as a package | `UNINSTRUMENTED_EFFECT` |
 | Module-level code that uses a declared binding other than to re-export it | `EFFECTFUL_INITIALIZATION` |
 | A call that changes its arguments (blocks the recording) | `MUTATED_INPUT` |
-| A result with methods, or another value the codec does not support (blocks the recording); a built-in function passed as an argument | `UNSUPPORTED_VALUE` |
+| A result with methods, a `Response` with a body, or another value the codec does not support (blocks the recording); a built-in function passed as an argument | `UNSUPPORTED_VALUE` |
 | A promise that is not joined as described above (blocks the recording) | `UNSUPPORTED_EFFECT` |
 
 A call may also return a promise-like object, such as a Prisma query, whose work starts when it is awaited. Recording forwards the one `then` call that the `await` makes, so the query runs exactly once, and records the value or the rejection. One that settles immediately inside `then`, rather than after I/O, can make unchanged code fail with `EFFECT_TRACE_MISMATCH` when several such calls run in parallel with native promises. An object whose `then` is an accessor, and a subclass of `Promise`, block the recording with `UNSUPPORTED_VALUE`. A rejection is recorded only when the error is a built-in type: a library's own error class, such as Prisma's, needs a [Value Adapter](value-adapters.md).
@@ -174,6 +175,30 @@ export default defineReplayLock({
 
 Other imports of the module still count. If one runs global effects while loading, such as an error-reporting SDK, the loader stays ineligible with `EFFECTFUL_INITIALIZATION` until the names imported from it are declared too.
 
+### Passing one declared call's result to another
+
+In `client.run(buildQuery(term))`, with both calls declared, your function never sees what `buildQuery` returned. The result is therefore not recorded, and may be any value, such as a query object with private state. The case records that the outer call received the result of the inner one, and still asserts the inner call's arguments. This applies only when the inner call is written directly as an argument and returns something other than a promise. Moving the result to a variable first makes your function able to read it, so it must then be recordable, and existing cases fail with `EFFECT_TRACE_MISMATCH`.
+
+### Requests
+
+A `Request` in a function's arguments is recorded as its URL and method only. Its headers and body are never written to a case, so a session cookie cannot reach the repository. When the function passes that `Request` to a declared call, directly or inside an object or array, the case records which argument it was:
+
+```ts
+export async function loader({ request }) {
+  await requireAnonymous(request); // recorded as "the request at $0.request"
+  return {};
+}
+```
+
+| Use | Result |
+| --- | --- |
+| Reading a header or another member of a value analysis knows is a `Request`: an annotated parameter, or `request.headers.get()` on an argument named `request` or `req` | `REQUEST_READ`, ineligible |
+| Any other read beyond `url` and `method` | Recorded, then `verify` exits `2` with `REQUEST_NOT_RECORDED`, even if the code catches the error |
+| A URL with a `code`, `otp`, `state` or `token` parameter, a secret-like parameter name or value, or credentials | Blocked with `SENSITIVE_VALUE`. A secret in the path is not detected |
+| A `Request` passed on by a function whose own arguments do not hold it, or one with properties the application added | Blocked with `UNSUPPORTED_VALUE` |
+
+To capture a function that needs the session, declare the helper that reads the cookie, such as `#app/utils/auth.server.ts#getUserId`. It must be imported from another module: a call within one module is not recognized as declared.
+
 ## Trusted packages
 
 Recording uses the same [`trustedPackages`](trusted-packages.md) catalog as the annotated workflow. A direct call of a trusted export, by name or as `namespace.member`, is not analyzed for unknown code. Unlike a declared external, it runs for real during replay, and its result is not recorded.
@@ -189,7 +214,7 @@ V2 adds `undefined`, Date values, byte buffers, `FormData`, and structured error
 
 `FormData` keeps its entry order and repeated names. Only text entries are supported: a `File` entry's contents cannot be read synchronously, so it is refused with `UNSUPPORTED_VALUE`. Entry names and values pass the same privacy checks as object keys and strings, so a form with a `password` field is refused with `SENSITIVE_VALUE`.
 
-A function may return or throw a whole `Response`, such as a loader's 404. Its status, status text, headers, and body text are recorded and compared; the caller's `Response` is not consumed. The body must be UTF-8 text built from data, such as a string. An ordinary `ReadableStream` the application made is refused without being read. One created with `type: "bytes"` cannot be told apart from data, so recording may read up to five chunks of it. These block the recording: a streaming or binary body, a multipart body, a `Response` that came from `fetch` or `Response.error()`, and a `Response` inside another value (`UNSUPPORTED_VALUE`); and a `Set-Cookie` header, a header or JSON property with a secret-like name, and a redirect URL carrying a `code`, `state`, or token (`SENSITIVE_VALUE`). A function that calls the static `Response.json()` is ineligible; `new Response()` is supported.
+A declared call may return or throw a `Response` without a body, such as a redirect. A function may return or throw a whole `Response`, such as a loader's 404. Its status, status text, headers, and body text are recorded and compared; the caller's `Response` is not consumed. The body must be UTF-8 text built from data, such as a string. An ordinary `ReadableStream` the application made is refused without being read. One created with `type: "bytes"` cannot be told apart from data, so recording may read up to five chunks of it. These block the recording: a streaming or binary body, a multipart body, a `Response` that came from `fetch` or `Response.error()`, and a `Response` inside another value (`UNSUPPORTED_VALUE`); and a `Set-Cookie` header, a header or JSON property with a secret-like name, and a redirect URL carrying a `code`, `state`, or token, including inside a nested URL (`SENSITIVE_VALUE`). A function that calls the static `Response.json()` is ineligible; `new Response()` is supported.
 
 Adapters are trusted synchronous, deterministic, side-effect-free project code; registration does not override effect analysis. Runtime encoding rejects unsupported instances, accessors, cycles, and changed arguments. Node can detect and reject Proxies. Browsers provide no general Proxy detector, so the browser contract requires ordinary data objects and arrays: it cannot guarantee non-interference for arbitrary Proxy inputs.
 

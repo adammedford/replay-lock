@@ -43,6 +43,8 @@ export interface ResolvedDevOptions {
   resolveAliases?: { find: string; replacement: string }[];
   /** Package export/import conditions of the host's environments; without them, unknown conditions fail closed. */
   resolveConditions?: Record<DevEnvironment, string[]>;
+  /** Vite `define` keys for `process` or its properties, which exist in the browser only through them. */
+  processDefines?: string[];
   capture: { mode: "automatic" | "annotated"; include: string[]; exclude: string[]; retention?: false | DevRetentionPolicy };
   effects: { randomness: boolean; time: boolean; fetch: boolean; filesystem: boolean; environment: string[]; external?: string[] };
   replay?: { environment: Record<string, string> };
@@ -66,8 +68,22 @@ export type DevValue =
   | { kind: "bytes"; type: "ArrayBuffer" | "Uint8Array" | "Buffer"; value: string }
   /** Ordered, and names may repeat. Only text entries are supported. */
   | { kind: "formData"; entries: { name: string; value: string }[] }
-  /** A whole `Response`. Only valid as a completion; its status is not a tolerance leaf. */
+  /**
+   * A whole `Response`. Only valid as a completion or, without a body, as a
+   * declared call's result; its status is not a tolerance leaf.
+   */
   | { kind: "response"; status: number; statusText: string; headers: { name: string; value: string }[]; body: string | null }
+  /**
+   * A `Request` in the callable's own arguments. Its headers and body are never
+   * recorded, so a case cannot hold a session cookie.
+   */
+  | { kind: "request"; url: string; method: string }
+  /** In a declared call's arguments: the `Request` at this path of the callable's own arguments. */
+  | { kind: "argumentReference"; path: (string | number)[] }
+  /** In a declared call's arguments: what the declared call with this trace id returned. */
+  | { kind: "resultReference"; call: number }
+  /** The result of a declared call written directly as another's argument. The callable never sees it. */
+  | { kind: "withheld" }
   | { kind: "error"; name: string; message: string; fields: { key: string; value: DevValue }[] }
   | { kind: "adapted"; adapterId: string; version: number; payload: DevValue };
 export interface DevCompletion { kind: "return" | "throw"; value: DevValue }

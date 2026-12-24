@@ -7,7 +7,7 @@ import { types } from "node:util";
 import type { DevBlock, DevCandidate, DevCase, DevEnvironment, DevLocator, DevObservation, DevRetentionPolicy, DevRuntimeProfile, DevSettled, DevValue, TraceEvent } from "./dev-contract.js";
 import { DEV_LOCALE_METHODS, devExternalDeclaration } from "./dev-contract.js";
 import type { DevRetentionSnapshot } from "./dev-retention.js";
-import { assertDevSafe, validateDevArguments, validateDevCompletion, validateDevValue } from "./dev-values.js";
+import { assertDevSafe, resolvesDevRequest, validateDevArguments, validateDevCallArguments, validateDevCompletion, validateDevSettlement } from "./dev-values.js";
 import { atomicWrite, formatLeafPath, numberLeafPaths, numberLeafValue } from "./model.js";
 import { parseReviewDecision, parseToleranceEpsilon, parseToleranceSelection } from "./review.js";
 
@@ -46,15 +46,19 @@ function environment(value: unknown): DevEnvironment {
   return value;
 }
 
-function valueNode(value: unknown): DevValue {
-  return validateDevValue(value);
+/** Every request and result a call refers to must exist in the same case, before the call. */
+function resolveReferences(node: DevValue, args: DevValue, withheld: ReadonlySet<number>): void {
+  if (node.kind === "argumentReference" && !resolvesDevRequest(args, node.path)) fail();
+  if (node.kind === "resultReference" && !withheld.has(node.call)) fail();
+  if (node.kind === "array") for (const item of node.items) resolveReferences(item, args, withheld);
+  if (node.kind === "record") for (const entry of node.entries) resolveReferences(entry.value, args, withheld);
 }
 
-function traceEvents(value: unknown): TraceEvent[] {
+function traceEvents(value: unknown, callableArguments: DevValue): TraceEvent[] {
   if (!Array.isArray(value)) fail();
   if (value.length > DEV_ARTIFACT_LIMITS.maxTraceEvents) fail("OVERSIZED_OBSERVATION");
   let previousId = -1;
-  const pending = new Map<number, string>();
+  const pending = new Map<number, string>(), withheld = new Set<number>();
   const events: TraceEvent[] = [];
   for (const entry of value) {
     const event = record(entry, ["kind", "id"], ["operation", "arguments", "value", "settled"]);
@@ -63,8 +67,9 @@ function traceEvents(value: unknown): TraceEvent[] {
     if (event.kind === "call") {
       record(event, ["kind", "id", "operation", "arguments"]);
       if (typeof event.operation !== "string" || !(operations.has(event.operation) || devExternalDeclaration(event.operation)) || id !== previousId + 1) fail();
-      const args = valueNode(event.arguments);
+      const args = validateDevCallArguments(event.arguments, devExternalDeclaration(event.operation) !== undefined);
       if (args.kind !== "array") fail();
+      resolveReferences(args, callableArguments, withheld);
       previousId = id;
       pending.set(id, event.operation);
       events.push({ kind: "call", id, operation: event.operation, arguments: args });
@@ -73,7 +78,9 @@ function traceEvents(value: unknown): TraceEvent[] {
       const operation = pending.get(id), settled = Object.hasOwn(event, "settled");
       if ((event.kind !== "return" && event.kind !== "throw") || !pending.delete(id)) fail();
       if (settled && ((event.settled !== true && event.settled !== "lazy") || !devExternalDeclaration(operation!))) fail();
-      events.push({ kind: event.kind, id, value: valueNode(event.value), ...(settled ? { settled: event.settled as DevSettled } : {}) });
+      const result = validateDevSettlement(event.value, devExternalDeclaration(operation!) !== undefined, event.kind === "return" && !settled);
+      if (result.kind === "withheld") withheld.add(id);
+      events.push({ kind: event.kind, id, value: result, ...(settled ? { settled: event.settled as DevSettled } : {}) });
     }
   }
   if (pending.size) fail("INCOMPLETE_OBSERVATION");
@@ -217,7 +224,7 @@ export function parseDevCase(text: string): DevCase {
   const realm = environment(input.environment);
   const args = validateDevArguments(input.arguments);
   if (args.kind !== "array") fail();
-  const trace = traceEvents(input.trace);
+  const trace = traceEvents(input.trace, args);
   const completion = record(input.completion, ["kind", "value"]);
   if (completion.kind !== "return" && completion.kind !== "throw") fail();
   let comparison: DevCase["comparison"] = "exact";
@@ -256,7 +263,7 @@ export function createDevCandidate(observation: DevObservation, lockfileDigest: 
   const target = locator(observation.locator);
   const realm = environment(observation.environment);
   const args = validateDevArguments(observation.arguments);
-  const trace = traceEvents(observation.trace);
+  const trace = traceEvents(observation.trace, args);
   validateDevCompletion(record(observation.completion, ["kind", "value"]).value);
   assertDevSafe({ locator: target, generation: observation.generation, sourceGraphDigest: observation.sourceGraphDigest, runtimeProfile });
   const identity = { locator: target, environment: realm, arguments: args, trace };

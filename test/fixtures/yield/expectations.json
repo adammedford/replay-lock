@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "6",
+  "catalogVersion": "7",
   "external": ["hooklike#useCurrent", "hooklike#client", "hooklike#limit"],
   "corpus": {
     "eligible": {
@@ -486,6 +486,12 @@
       "src/externals.ts#barrelNamespace": ["FUNCTION_VALUE"],
       "src/externals.ts#nestedNamespace": ["FUNCTION_VALUE"],
       "src/external-derived.ts#besideDerived": ["EFFECTFUL_INITIALIZATION"],
+      "src/requests.ts#cookieRead": ["REQUEST_READ"],
+      "src/requests.ts#headerRead": ["REQUEST_READ"],
+      "src/requests.ts#annotatedMember": ["REQUEST_READ"],
+      "src/requests.ts#annotatedPattern": ["REQUEST_READ"],
+      "src/requests.ts#headerThroughHelper": ["REQUEST_READ"],
+      "src/requests.ts#bodyRead": ["UNKNOWN_CALL"],
       "src/externals.ts#withCallback": ["FUNCTION_VALUE"],
       "src/externals.ts#nestedCallback": ["FUNCTION_VALUE"],
       "src/externals.ts#bindingAsValue": ["FUNCTION_VALUE"],

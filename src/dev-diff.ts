@@ -1,6 +1,7 @@
 import type { DevCase, DevCodecOptions, DevCompletion, DevValue } from "./dev-contract.js";
+import { devExternalDeclaration } from "./dev-contract.js";
 import type { DevTraceDifference } from "./dev-runtime.js";
-import { assertDevSafe, encodeDevCompletion, validateDevCompletion, validateDevValue } from "./dev-values.js";
+import { assertDevSafe, encodeDevCompletion, validateDevCallArguments, validateDevCompletion, validateDevValue } from "./dev-values.js";
 
 export interface DevDifference { path: string; expected: string; actual: string }
 type Comparison = DevCase["comparison"];
@@ -22,6 +23,10 @@ function excerpt(value: DevValue | undefined): string {
     case "record": case "bound": return bounded(`Object(${value.entries.map(entry => quoted(entry.key)).join(", ")})`, EXCERPT_LIMIT);
     case "formData": return bounded(`FormData(${value.entries.map(entry => quoted(entry.name)).join(", ")})`, EXCERPT_LIMIT);
     case "response": return `Response(${value.status})`;
+    case "request": return bounded(`Request(${quoted(value.method)}, ${quoted(value.url)})`, EXCERPT_LIMIT);
+    case "argumentReference": return bounded(`Request at ${printable(value.path.slice(1).reduce<string>((path, step) => typeof step === "number" ? `${path}[${step}]` : property(path, step), `$${value.path[0]}`))}`, EXCERPT_LIMIT);
+    case "resultReference": return `<result of declared call ${value.call}>`;
+    case "withheld": return "<result passed directly to another declared call>";
     case "error": return bounded(`${value.name}(${quoted(value.message)})`, EXCERPT_LIMIT);
     case "adapted": return bounded(`Adapter(${quoted(value.adapterId)}, version ${value.version})`, EXCERPT_LIMIT);
   }
@@ -140,13 +145,14 @@ export function describeDevTraceDifference(context: Identity, input: DevTraceDif
     const location = `${prefix}; trace[${input.index}]${operation ? ` operation ${bounded(printable(operation), 80)}` : ""}`;
     // Do not print either side if the new effect inputs cannot pass the codec.
     if (input.reason === "unrenderable") return `${location}; arguments unavailable (unsupported or sensitive value)`;
-    if (expected?.kind === "call") validateDevValue(expected.arguments);
-    if (actual?.arguments) validateDevValue(actual.arguments);
+    const checked = (call: { operation: string; arguments?: DevValue }): DevValue => validateDevCallArguments(call.arguments, devExternalDeclaration(call.operation) !== undefined);
+    if (expected?.kind === "call") checked(expected);
+    if (actual?.arguments) checked(actual);
     if (input.reason === "missing") return `${location}; missing effect${expected && expected.kind !== "call" ? " settlement" : ""}`;
     if (input.reason === "additional") return `${location}; additional effect`;
     if (expected?.kind === "call" && actual) {
       if (expected.operation !== actual.operation) return `${location}; expected operation ${bounded(printable(expected.operation), 80)}; actual operation ${bounded(printable(actual.operation), 80)}`;
-      const difference = diffDevValues(expected.arguments, actual.arguments, "exact", "$.arguments");
+      const difference = compare(checked(expected), checked(actual), "exact", "$.arguments");
       if (difference) return `${location}; ${details(difference)}`;
     }
     return `${location}; effect order or settlement differs`;

@@ -11,7 +11,7 @@ import { DEV_AMBIENT_GLOBALS, DEV_BUILTIN_GLOBALS, DEV_EFFECT_FUNCTIONS, DEV_FRE
 import { DEV_LOCALE_METHODS, devExternalOperation, parseDevExternal } from "./dev-contract.js";
 import { isPackageCallTrusted } from "./package-catalog.js";
 import { SUPPORTED_PROJECT_LOCKFILES, type ProjectLockfile } from "./project-lockfile.js";
-import type { DevAnalysis, DevBinding, DevDiagnostic, DevEnvironment, DevLocator, DevSourcePosition, DevTarget, ResolvedDevOptions } from "./dev-contract.js";
+import type { DevAnalysis, DevBinding, DevDiagnostic, DevEnvironment, DevLocator, DevSourcePosition, DevTarget, DevTrustedExport, ResolvedDevOptions } from "./dev-contract.js";
 
 export type DevCallable = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 export interface DevOperation {
@@ -19,6 +19,8 @@ export interface DevOperation {
   asynchronous: boolean;
   kind: "call" | "environment" | "response" | "external" | "locale";
   key?: string;
+  /** A declared call written directly as another declared call's argument, whose result only that call receives. */
+  held?: boolean;
 }
 export interface DevFunction extends DevTarget {
   node: DevCallable;
@@ -223,7 +225,17 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     for (let directory = path.dirname(from); directory !== root && inside(root, directory); directory = path.dirname(directory)) if (isFile(path.join(directory, "package.json"))) return false;
     return true;
   };
-  const externals = (from: string, specifier: string): ReadonlyMap<string, string> => new Map(declarations.filter((entry) => {
+  // Import matching asks these for every import of every module, repeatedly.
+  const perImport = (lookup: (from: string, specifier: string) => ReadonlyMap<string, string>): typeof lookup => {
+    const known = new Map<string, ReadonlyMap<string, string>>();
+    return (from, specifier) => {
+      const key = `${from}\0${specifier}`;
+      let names = known.get(key);
+      if (!names) known.set(key, names = lookup(from, specifier));
+      return names;
+    };
+  };
+  const externals = perImport((from, specifier) => new Map(declarations.filter((entry) => {
     const [declared, imported] = [resolve(path.join(root, "package.json"), entry.specifier), resolve(from, specifier)];
     if (declared && imported) return declared === imported;
     // Unresolved code and Node builtins have no file to compare. A relative
@@ -231,7 +243,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     // nor does a subpath import's outside the root package.
     const [left, right] = [entry.specifier, specifier].map((text) => applyAlias(text, options).replace(/^node:/, ""));
     return left === right && !left!.startsWith(".") && (!left!.startsWith("#") || rootPackage(from));
-  }).map((entry) => [entry.name, entry.declaration]));
+  }).map((entry) => [entry.name, entry.declaration])));
   const catalog = { entries: options.trustedPackages ?? [] };
   let lockfile: ProjectLockfile | undefined;
   if (catalog.entries.length) {
@@ -259,16 +271,19 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
    * that would run: the installed package must be the one the lockfile pins.
    * Any other entry is ignored, so the call is analyzed like any other.
    */
-  const trustedExports = (from: string, specifier: string): ReadonlyMap<string, string> => {
+  const trustDecisions = new Map<DevTrustedExport, ReturnType<typeof isPackageCallTrusted>>();
+  const trustedExports = perImport((from, specifier) => {
     const entries = installed(from) ? [] : catalog.entries.filter((entry) => entry.package === specifier);
     const file = entries.length ? resolve(from, specifier) : undefined;
     const owner = file && installed(file) ? installedPackage(file) : undefined;
     if (!owner || owner.name !== specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/")) return new Map();
     return new Map(entries.filter((entry) => {
-      const trust = isPackageCallTrusted(catalog, specifier, entry.export, lockfile);
+      // Deciding parses the lockfile.
+      const trust = trustDecisions.get(entry) ?? isPackageCallTrusted(catalog, specifier, entry.export, lockfile);
+      trustDecisions.set(entry, trust);
       return trust.trusted && (trust.unpinned || trust.matchedVersion === owner.version);
     }).map((entry) => [entry.export, `${specifier}#${entry.export}`]));
-  };
+  });
   const modules = new Map<string, DevModule>();
   // Excluded tests/configuration are fingerprinted but are not discovery roots.
   // Their imports can include an entire installed compiler/build toolchain.
@@ -338,12 +353,19 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
   const checker = program.getTypeChecker();
   const functions: DevFunction[] = [];
   const bySymbol = new Map<ts.Symbol, DevFunction>();
-  const symbol = (node: ts.Node): ts.Symbol | undefined => {
+  const resolveSymbol = (node: ts.Node): ts.Symbol | undefined => {
     const found = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
       ? checker.getShorthandAssignmentValueSymbol(node.parent)
       : checker.getSymbolAtLocation(node);
     if (!found) return undefined;
     return found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
+  };
+  const symbols = new Map<ts.Node, ts.Symbol | undefined>();
+  const symbol = (node: ts.Node): ts.Symbol | undefined => {
+    if (symbols.has(node)) return symbols.get(node);
+    const found = resolveSymbol(node);
+    symbols.set(node, found);
+    return found;
   };
   // Few identifiers are written. Collecting them once per file keeps this check
   // from walking the whole file, and resolving its names, for every variable.
@@ -639,6 +661,11 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     const array = expressionSite(parent);
     return ts.isCallExpression(array.parent) && array.parent.arguments[0] === array && identity(array.parent.expression) === "Promise.all" && joinedExternal(array.parent);
   };
+  /** Whether the call is written directly as an argument of another declared call, so its result goes nowhere else. */
+  const heldExternal = (node: ts.Node): boolean => {
+    const site = expressionSite(node), parent = site.parent;
+    return ts.isCallExpression(parent) && parent.arguments.includes(site as ts.Expression) && externalCall(parent) !== undefined;
+  };
   const trustedReference = (node: ts.Identifier): boolean => {
     const reference = externalReference(node, trustedBindings);
     return !!reference && !reference.opaque;
@@ -659,7 +686,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
   };
   const operation = (node: ts.Node): DevOperation | undefined => {
     const external = externalCall(node);
-    if (external) return { operation: external, asynchronous: joinedExternal(node), kind: "external" };
+    if (external) return { operation: external, asynchronous: joinedExternal(node), kind: "external", ...(heldExternal(node) ? { held: true } : {}) };
     if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
       if (ts.isCallExpression(node) && (node.questionDotToken || ts.isCallChain(node))) return undefined;
       if (node.arguments?.some(ts.isSpreadElement)) return undefined;
@@ -888,6 +915,10 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
         const name = identity(child);
         if (name === "process.env" || name?.startsWith("process.env.") || name === "import.meta.env" || name?.startsWith("import.meta.env.")) findings.add(child);
       }
+      // Browsers have no `process`, so the read throws and the module never
+      // loads. A framework may strip such a server module from the page that
+      // was recorded, but replay imports the module as written.
+      if (environment === "browser" && !installed(module.file) && ts.isIdentifier(child) && child.text === "process" && referenceIdentifier(child) && undeclared(child) && !processProvided(child, options.processDefines)) module.problems.at("EFFECTFUL_INITIALIZATION", child);
       if ((ts.isCallExpression(child) || ts.isNewExpression(child)) && !devInertInitialization(child, initializationContext)) findings.add(child);
       if (ts.isForOfStatement(child) && child.awaitModifier) findings.add(child);
       ts.forEachChild(child, initialization);
@@ -1178,6 +1209,34 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
     }
     return inertLiteral(node);
   };
+  /** Whether a type annotation names the platform's own `Request`. */
+  const requestType = (type: ts.TypeNode | undefined): boolean =>
+    !!type && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName) && type.typeName.text === "Request" && undeclared(type.typeName);
+  /**
+   * Whether an expression is a `Request` from the callable's arguments, as far
+   * as syntax shows: an annotated parameter, or, given `named`, one called `request`.
+   * Replay refuses the reads this cannot see.
+   */
+  const requestExpression = (expression: ts.Expression, owner: DevCallable, named: boolean): boolean => {
+    const value = unwrap(expression);
+    const declaration = ts.isIdentifier(value) ? symbol(value)?.valueDeclaration : undefined;
+    if (declaration && ts.isParameter(declaration) && descendantOf(declaration, owner) && requestType(declaration.type)) return true;
+    const name = ts.isIdentifier(value) ? value.text : ts.isPropertyAccessExpression(value) || ts.isElementAccessExpression(value) ? memberName(value) : undefined;
+    return named && name !== undefined && /^req(?:uest)?$/i.test(name) && parameterInputs(value, owner).size > 0;
+  };
+  /** A read of a `Request` beyond the URL and method that a case records. */
+  const unrecordedRequestRead = (node: ts.Node, owner: DevCallable): boolean => {
+    if (ts.isParameter(node) && ts.isObjectBindingPattern(node.name) && requestType(node.type)) {
+      return node.name.elements.some((element) => element.dotDotDotToken || !["url", "method"].includes((element.propertyName ?? element.name).getText()));
+    }
+    if (!ts.isPropertyAccessExpression(node) && !ts.isElementAccessExpression(node)) return false;
+    const member = memberName(node);
+    if (requestExpression(node.expression, owner, false)) return member !== "url" && member !== "method";
+    // Without an annotation, `request.headers` might be plain data; no recordable value has these methods there.
+    const headers = unwrap(node.expression);
+    return calleePosition(node) && ["get", "has", "getSetCookie"].includes(member ?? "")
+      && (ts.isPropertyAccessExpression(headers) || ts.isElementAccessExpression(headers)) && memberName(headers) === "headers" && requestExpression(headers.expression, owner, true);
+  };
   for (const candidate of reachableFunctions) {
     const { node, module, problems, effects, calls, references } = candidate;
     let callbackDepth = 0;
@@ -1219,6 +1278,7 @@ export function buildDevProject(rootInput: string, options: ResolvedDevOptions, 
         }
       }
       if (ts.isTypeNode(child)) return;
+      if (unrecordedRequestRead(child, node)) problems.at("REQUEST_READ", child);
       if (child.kind === ts.SyntaxKind.ThisKeyword || child.kind === ts.SyntaxKind.SuperKeyword || (ts.isMetaProperty(child) && child.keywordToken === ts.SyntaxKind.NewKeyword)) problems.at("RECEIVER_DEPENDENCE", child);
       if (ts.isIdentifier(child) && referenceIdentifier(child)) {
         const binding = symbol(child);
@@ -1493,7 +1553,7 @@ function sourceFilename(file: string): boolean { return isTypeScriptSourceFilena
 function isFile(file: string): boolean { try { return statSync(file).isFile(); } catch { return false; } }
 function inside(root: string, file: string): boolean { const relative = path.relative(root, file); return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative); }
 function physicalInside(root: string, file: string): boolean { try { return inside(root, realpathSync.native(file)); } catch { return inside(root, realpathSync.native(path.dirname(file))); } }
-function posix(file: string): string { return file.split(path.sep).join("/"); }
+function posix(file: string): string { return path.sep === "/" ? file : file.split(path.sep).join("/"); }
 function selectedSource(file: string, options: ResolvedDevOptions): boolean {
   const match = (pattern: string): boolean => {
     let expression = "^";
@@ -1592,7 +1652,8 @@ function supportedParameter(parameter: ts.ParameterDeclaration | ts.BindingEleme
 }
 /**
  * What each parameter's pattern can observe of its argument. A pattern with a
- * rest element, or an array pattern, takes the whole argument.
+ * rest element, or an array pattern, takes the whole argument. An empty list
+ * says the function declares no parameters, so it observes no argument.
  */
 export function parameterBindings(node: DevCallable): { bindings?: DevBinding[] } {
   const bindings = node.parameters.map((parameter): DevBinding => {
@@ -1605,7 +1666,7 @@ export function parameterBindings(node: DevCallable): { bindings?: DevBinding[] 
     }
     return [...names].sort();
   });
-  return bindings.some(Boolean) ? { bindings } : {};
+  return !bindings.length || bindings.some(Boolean) ? { bindings } : {};
 }
 function inertLiteral(expression: ts.Expression): boolean {
   const node = unwrap(expression);
@@ -1745,6 +1806,27 @@ function immutableScalar(expression: ts.Expression, checker: ts.TypeChecker, see
   return false;
 }
 
+/** Whether browser code can evaluate this `process` reference: Vite replaces it, or a `typeof` test guards it. */
+function processProvided(reference: ts.Identifier, defines: readonly string[] = []): boolean {
+  let path = "process";
+  let access: ts.Node = reference;
+  const provided = (): boolean => path === "process.env.NODE_ENV" || defines.includes(path);
+  while (!provided()) {
+    const parent: ts.Node = access.parent;
+    if (!ts.isPropertyAccessExpression(parent) || parent.expression !== access) break;
+    path += `.${parent.name.text}`;
+    access = parent;
+  }
+  if (provided() || ts.isTypeOfExpression(reference.parent)) return true;
+  const guards = (test: ts.Node): boolean => ts.isTypeOfExpression(test) && ts.isIdentifier(test.expression) && test.expression.text === "process" || !!ts.forEachChild(test, (child) => guards(child) || undefined);
+  for (let node: ts.Node = reference; node.parent; node = node.parent) {
+    const parent = node.parent;
+    const test = ts.isIfStatement(parent) ? parent.expression : ts.isConditionalExpression(parent) ? parent.condition
+      : ts.isBinaryExpression(parent) && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken].includes(parent.operatorToken.kind) ? parent.left : undefined;
+    if (test && test !== node && guards(test)) return true;
+  }
+  return false;
+}
 /** Resolve import conditions instead of accidentally analyzing a package's require branch. */
 function resolvePackageSource(from: string, specifier: string, environment: DevEnvironment, metadata: Map<string, string>, inputs: ReturnType<typeof createDevInputTracker>, conditions?: readonly string[]): string | undefined {
   const { isFile, read } = inputs;

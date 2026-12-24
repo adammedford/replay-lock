@@ -1,6 +1,6 @@
 import { configureDevRuntime, flushDevRuntime, runtimeProfile } from "./dev-runtime.js";
 import type { DevActivity, DevAdapter, DevBlock, DevMetadata, DevObservation } from "./dev-contract.js";
-import { assertDevSafe, validateDevArguments, validateDevCompletion, validateDevValue } from "./dev-values.js";
+import { assertDevSafe, validateDevArguments, validateDevCallArguments, validateDevCompletion, validateDevSettlement } from "./dev-values.js";
 
 interface ClientSettings { session: string; token: string; endpoint: string; adapters?: readonly DevAdapter[] }
 interface Counts { metadata: DevMetadata; invoked: number; completed: number }
@@ -42,7 +42,8 @@ export function startDevClient(settings: ClientSettings): void {
           for (const event of entry.observation.trace) {
             if (!["call", "return", "throw"].includes(event.kind) || Object.keys(event).some(key => !(event.kind === "call" ? ["kind", "id", "operation", "arguments"] : ["kind", "id", "value", "settled"]).includes(key))) throw new Error();
             assertDevSafe({ id: event.id, operation: event.operation });
-            validateDevValue(event.kind === "call" ? event.arguments : event.value);
+            // The server matches each value to its call; here only its own shape counts.
+            if (event.kind === "call") validateDevCallArguments(event.arguments, true); else validateDevSettlement(event.value, true, event.kind === "return");
           }
         } else if (entry.counts) {
           if (!Array.isArray(entry.counts) || entry.counts.length > 128) throw new Error();

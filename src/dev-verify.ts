@@ -356,8 +356,8 @@ async function replayPlugins(entries: import("vite").PluginOption[]): Promise<Pl
 function harness(cases: DevCase[], targets: DevTarget[], configuration: string | undefined, realm: DevEnvironment, phase: WorkerPhase): string {
   const configurationImport = configuration ? `import configuration from ${JSON.stringify(`/@fs/${configuration}`)};` : "const configuration = {};";
   return `import { test } from 'vitest';
-import { configureDevRuntime, replayDevTrace } from 'replaylock/dev/runtime';
-import { encodeDevValue, decodeDevValue, validateDevAdapters } from 'replaylock/dev/values';
+import { configureDevRuntime, replayDevArguments, replayDevTrace, sealReplayArguments } from 'replaylock/dev/runtime';
+import { decodeDevValue, validateDevAdapters } from 'replaylock/dev/values';
 import { describeDevCompletionDifference, describeDevTraceDifference } from 'replaylock/dev/diff';
 import { beginEnvironmentReads, finishEnvironmentReads, trackEnvironment } from '${environmentTrackerId}';
 ${realm === "node" ? "import { types } from 'node:util';" : ""}
@@ -396,21 +396,21 @@ for (const [index, artifact] of cases.entries()) test(artifact.caseId, async () 
   const module = await importTarget(artifact);
   const callable = module[targets[index].replayExport];
   if (typeof callable !== 'function') throw new Error('ORPHANED_CALLABLE');
-  const args = decodeDevValue(artifact.arguments, codec);
-  const sealed = JSON.stringify(encodeDevValue(args, codec));
+  const args = replayDevArguments(artifact.arguments, codec);
+  const sealed = sealReplayArguments(args, codec);
   let difference;
   try { await replayDevTrace(artifact.trace, async () => {
     let kind = 'return', value;
     try { value = await callable(...args); }
     catch (error) { kind = 'throw'; value = error; }
     difference = await describeDevCompletionDifference(artifact, { kind, value }, codec);
-  }, codec); }
+  }, codec, args); }
   catch (error) {
     if (error?.code === 'TRACE_MISMATCH') throw new Error(describeDevTraceDifference(artifact, error.difference));
     throw error;
   }
   if (difference) throw new Error(difference);
-  if (JSON.stringify(encodeDevValue(args, codec)) !== sealed) throw new Error('MUTATED_INPUT: ' + artifact.locator.module + ' changed its arguments during replay');
+  if (sealReplayArguments(args, codec) !== sealed) throw new Error('MUTATED_INPUT: ' + artifact.locator.module + ' changed its arguments during replay');
 });
 `;
 }

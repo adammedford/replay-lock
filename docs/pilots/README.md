@@ -20,6 +20,8 @@ Report schema 3 covers [declared external calls](../development-recording.md#dec
 
 Report schema 4 covers the database-backed profile loader. The Epic pilot also declares `prisma` and `@sentry/react-router#captureException`, trusts `invariantResponse`, and visits a missing profile. The second declaration is needed because the loader's module imports the Sentry SDK, whose initialization has global effects. Before offline replay the runner deletes the SQLite file and replaces `db.server.ts` with a module that throws, and both stay that way for every later stage. The `loaderEdits` stage then verifies the loader's own cases against four pinned edits (`LOADER_EDITS` in `scripts/pilot-dev-edit.mjs`): a changed query must fail as a trace mismatch, a removed 404 check and a dropped field as output mismatches, and a refactor must pass. A passing pilot needs one returned and one thrown 404 case. Version 1 to 3 evidence still validates unchanged.
 
+Report schema 5 covers authenticated requests. The Epic pilot adds six declarations, logs the seeded user in and out, and visits `/login` with and without a session. Before review it searches every file ReplayLock wrote for the session cookie's value, raw and decoded, and for cookie or authorization fields; the report keeps only the counts. The callables its pinned edits target may keep up to six cases per realm instead of two.
+
 Every case is verified in its own process, so from schema 3 the scripted review accepts at most two cases per callable and realm (`reviewLimit`) and skips the rest, and each mutant re-verifies only its own callable's cases. Accepted counts are therefore not comparable with earlier schemas. Version 1 and 2 evidence still validates unchanged.
 
 A missing prerequisite, unsupported host/configuration, exclusion or workflow failure stops that pilot with a measured blocker. The runner preserves the evidence rather than upgrading the application's dependencies or weakening capture safety to make it pass. Unsupported syntax and host integration remain follow-up work. Controlled acceptance fixtures separately require successful Node/browser record, review, offline verify and regression detection; blocked public pilots do not replace that coverage.
@@ -39,5 +41,7 @@ The [2026-12-23 declared external calls run](epic-external-2026-12-23.md) is the
 The [2026-12-23 profile loader run](epic-loader-2026-12-23.md) is the first schema 4 evidence: Epic's Prisma-backed profile loader, replayed with its database deleted.
 
 The [2026-12-23 authentication measurement](epic-auth-eligibility-2026-12-23.md) is report-only: which authenticated Epic callables declarations can make eligible, and what still blocks the rest.
+
+The [2026-12-24 authentication run](epic-auth-2026-12-24.md) is the first schema 5 evidence: authenticated loaders and hooks captured without the session cookie, and browser latency before and after a faster analysis.
 
 The [issue #64 acceptance audit](issue-64-acceptance-audit.md) maps its delivered requirements to executable checks and preserved evidence, and distinguishes closure from the outstanding human-review gate in #105.

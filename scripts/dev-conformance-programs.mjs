@@ -105,6 +105,33 @@ export async function evaluateLoader(api){
     return {captured:2,queriesStarted:started};
   }finally{api.configureDevRuntime(undefined);}
 }
+/** A request passed by reference, a withheld result passed on, and a declared redirect without a body. */
+export async function evaluateRequests(api){
+  const metadata={locator:{module:'request.js',kind:'export',namePath:['request']},environment:typeof process==='undefined'?'browser':'node',generation:'request',sourceGraphDigest:'a'.repeat(64)};
+  const observations=[],blocks=[],offline=()=>{throw new Error('NATIVE_EFFECT_DURING_REPLAY');};
+  class Query{#term;constructor(term){this.#term=term;}rows(){return [this.#term];}}
+  const search=(frame,request,live)=>{
+    const term=new URL(request.url).searchParams.get('q');
+    if(term==='')return api.devEffect(frame,'external:router#redirect',['/all'],live?()=>new Response(null,{status:302,headers:{location:'/all'}}):offline);
+    const args=[request,api.devHeld(frame,'external:sql#find',[term],live?()=>new Query(term):offline)];
+    return api.devEffect(frame,'external:db#run',args,live?()=>{const [passed,query]=api.devRelease(args);assert(passed===request,'the request itself is passed on');return query.rows();}:offline);
+  };
+  const plain=value=>value instanceof Response?[value.status,value.headers.get('location')]:value;
+  api.configureDevRuntime({onObservation:o=>observations.push(o),onBlock:b=>blocks.push(b.code)});
+  try{
+    for(const url of ['https://fixture.test/?q=a','https://fixture.test/?q=']){
+      const request=new Request(url,{headers:{'x-private':'private-value'}});
+      const live=api.observeDevCall(metadata,[request],frame=>search(frame,request,true));
+      const {arguments:args,trace}=observations.at(-1)??{};same(blocks,[],'request capture blocks');
+      same(args.items,[{kind:'request',url,method:'GET'}],'recorded request');assert(!JSON.stringify(observations).includes('private'),'a header was recorded');
+      const [restored]=api.replayDevArguments(args);
+      same(plain(await api.replayDevTrace(trace,frame=>search(frame,restored,false),{},[restored])),plain(live),'offline request');
+      let code;try{await api.replayDevTrace([],()=>{try{return restored.headers;}catch{return null;}},{},[restored]);}catch(error){code=error.code;}
+      same(code,'REQUEST_NOT_RECORDED','unrecorded read');
+    }
+    return {captured:observations.length};
+  }finally{api.configureDevRuntime(undefined);}
+}
 export async function evaluateFaults(api){
   const metadata={locator:{module:'faults.js',kind:'export',namePath:['main']},environment:typeof process==='undefined'?'browser':'node',generation:'faults',sourceGraphDigest:'a'.repeat(64)};
   let native=0;const blocks=[],observations=[];

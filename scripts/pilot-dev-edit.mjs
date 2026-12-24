@@ -58,6 +58,18 @@ export const LOADER_EDITS=Object.freeze([
   {id:'returned-field',code:'OUTPUT_MISMATCH',before:'return { user, userJoinedDisplay:',after:'return { userJoinedDisplay:'},
   {id:'refactor',code:null,before:'return { user, userJoinedDisplay: user.createdAt.toLocaleDateString() }',after:'const { createdAt } = user\n\tconst joined = createdAt.toLocaleDateString()\n\treturn { userJoinedDisplay: joined, user }'},
 ].map(Object.freeze));
+/**
+ * Edits of the pinned authentication and search callables, like LOADER_EDITS.
+ * They are ordered so that the last one, which must pass, ends the stage.
+ */
+export const AUTH_EDITS=Object.freeze([
+  {id:'login-guard',callable:'app/routes/_auth/login.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:'\tawait requireAnonymous(request)\n\treturn {}\n',after:'\treturn {}\n'},
+  {id:'logout-target',callable:'app/routes/_auth/logout.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:"return redirect('/')",after:"return redirect('/login')"},
+  {id:'optional-user-check',callable:'app/utils/user.ts#useOptionalUser',code:'OUTPUT_MISMATCH',before:'if (!data || !isUser(data.user)) {',after:'if (!data || isUser(data.user)) {'},
+  {id:'search-term',callable:'app/routes/users/index.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:"`%${searchTerm ?? ''}%`",after:"`${searchTerm ?? ''}%`"},
+  {id:'empty-search-check',callable:'app/routes/users/index.tsx#loader',code:'EFFECT_TRACE_MISMATCH',before:"if (searchTerm === '') {",after:"if (searchTerm !== '') {"},
+  {id:'search-refactor',callable:'app/routes/users/index.tsx#loader',code:null,before:"return { status: 'idle', users } as const",after:"const result = { users, status: 'idle' } as const\n\treturn result"},
+].map(Object.freeze));
 export function editEpicLoader(source,edit){
   if(source.split(edit.before).length!==2)throw new Error('PILOT_LOADER_SOURCE_CHANGED');
   return source.replace(edit.before,()=>edit.after);

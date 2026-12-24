@@ -101,7 +101,13 @@ export function developmentConditions(vite: Pick<ResolvedConfig, "environments">
   return { node: development(node), browser: development(browser) };
 }
 
-export async function loadDevConfiguration(root: string, resolvedVite?: Pick<ResolvedConfig, "resolve" | "environments">): Promise<{
+/** The `define` keys that give browser code a `process` binding or one of its properties. */
+export function developmentProcessDefines(vite: Partial<Pick<ResolvedConfig, "define" | "environments">>): string[] {
+  const keys = [...Object.keys(vite.define ?? {}), ...Object.keys(vite.environments?.client?.define ?? {})];
+  return [...new Set(keys.map((key) => key.replace(/^(?:globalThis|window|self|global)\./, "")).filter((key) => /^process(?:\.|$)/.test(key)))].sort();
+}
+
+export async function loadDevConfiguration(root: string, resolvedVite?: Pick<ResolvedConfig, "resolve" | "environments"> & Partial<Pick<ResolvedConfig, "define">>): Promise<{
   options: ResolvedDevOptions; adapters: DevAdapter[]; configurationPath?: string;
 }> {
   // Configuration hooks can acquire resources that plugins release through
@@ -119,7 +125,8 @@ export async function loadDevConfiguration(root: string, resolvedVite?: Pick<Res
   const vite = resolvedVite;
   const resolveAliases = developmentAliases(vite.resolve.alias, true);
   const resolveConditions = developmentConditions(vite);
-  const host = { resolveAliases, ...(resolveConditions ? { resolveConditions } : {}) };
+  const processDefines = developmentProcessDefines(vite);
+  const host = { resolveAliases, ...(resolveConditions ? { resolveConditions } : {}), ...(processDefines.length ? { processDefines } : {}) };
   const configurationPath = await findProjectConfiguration(root);
   if (!configurationPath) return { options: { ...resolveDevOptions(), ...host }, adapters: [] };
   const loaded = await loadConfigFromFile({ command: "serve", mode: "development" }, configurationPath, root, "silent");

@@ -2,7 +2,7 @@ import path from "node:path";
 import { readFileSync, realpathSync } from "node:fs";
 import MagicString from "magic-string";
 import ts from "typescript";
-import { buildDevProject, exportedNames, importedName, parameterBindings, patternArrow, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
+import { buildDevProject, exportedNames, importedName, parameterBindings, patternArrow, unwrap, type DevProject, type DevFunction, type DevOperation } from "./dev-analysis.js";
 import { typescriptScriptKind } from "./typescript-script-kind.js";
 import type { DevEnvironment, ResolvedDevOptions, DevTransformOptions, DevTransformResult } from "./dev-contract.js";
 
@@ -82,7 +82,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   if (!externals.length && (!module || targets.length === 0)) return { ...analysis, code: options.code, map: null };
   let prefix = "__replaylock_dev";
   while (options.code.includes(prefix)) prefix += "_";
-  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`, invoke = `${prefix}_invoke`, stub = `${prefix}_stub`, trusted = `${prefix}_trusted`, namespace = `${prefix}_namespace`;
+  const observe = `${prefix}_observe`, context = `${prefix}_context`, effect = `${prefix}_effect`, invoke = `${prefix}_invoke`, stub = `${prefix}_stub`, trusted = `${prefix}_trusted`, hold = `${prefix}_held`, release = `${prefix}_release`, namespace = `${prefix}_namespace`;
   const byNode = new Map(targets.map((candidate) => [candidate.node, candidate]));
   const frames = new Map(targets.map((candidate, index) => [candidate, `${prefix}_frame${index}`]));
   let sequence = 0;
@@ -95,10 +95,11 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   // original that starts with punctuation may touch a keyword (`return[a].at(0)`).
   const invocation = (node: ts.CallExpression | ts.NewExpression, candidate: DevFunction, operation?: DevOperation): string => {
     const callee = node.expression;
+    const run = operation?.held ? hold : effect;
     if (operation?.kind === "external" && options.replay) {
       // Reading the callee would touch its stub, so only the fallback does.
       const declared = (node.arguments ?? []).map((argument) => render(argument, candidate)).join(", ");
-      return ` ${effect}(${frames.get(candidate)}, ${JSON.stringify(operation.operation)}, [${declared}], () => (${callee.getText()})(), ${operation.asynchronous})`;
+      return ` ${run}(${frames.get(candidate)}, ${JSON.stringify(operation.operation)}, [${declared}], () => (${callee.getText()})()${operation.held ? "" : `, ${operation.asynchronous}`})`;
     }
     const binding = `${prefix}_binding${sequence++}`;
     const args = `${prefix}_args${sequence++}`;
@@ -109,12 +110,13 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
       receiver = `((${local}) => [${local}, ${local}${property}])(${render(callee.expression, candidate)})`;
     }
     const argumentsText = (node.arguments ?? []).map((argument) => render(argument, candidate)).join(", ");
-    const native = ts.isNewExpression(node) ? `new ${binding}[1](...${args})` : `${binding}[1].apply(${binding}[0], ${args})`;
+    const holds = node.arguments?.some((argument) => candidate.effects.get(unwrap(argument))?.held);
+    const native = ts.isNewExpression(node) ? `new ${binding}[1](...${args})` : `${binding}[1].apply(${binding}[0], ${holds ? `${release}(${args})` : args})`;
     const frame = frames.get(candidate)!;
     const traceArguments = operation?.kind === "response" ? `[${binding}[0]]` : operation?.kind === "locale" ? `[${binding}[0], ...${args}]` : args;
     const trust = ts.isCallExpression(node) ? candidate.trusted.get(node) : undefined;
     const call = operation
-      ? `${effect}(${frame}, ${JSON.stringify(operation.operation)}, ${traceArguments}, () => ${native}${operation.kind === "external" && operation.asynchronous ? ", true" : ""})`
+      ? `${run}(${frame}, ${JSON.stringify(operation.operation)}, ${traceArguments}, () => ${native}${operation.kind === "external" && operation.asynchronous ? ", true" : ""})`
       : trust ? `${trusted}(${frame}, ${JSON.stringify(trust)}, ${args}, () => ${native})` : `${context}(${frame}, () => ${native})`;
     return ` ${invoke}(${receiver}, [${argumentsText}], (${binding}, ${args}) => ${call})`;
   };
@@ -190,6 +192,7 @@ function transformProject(project: DevProject, options: DevTransformOptions): De
   for (const [index, item] of externals.entries()) edits.overwrite(item.start, item.end, item.render({ stub, namespace, local: `${prefix}_external${index}` }));
   const helpers = [
     ...(targets.length ? [`observeDevCall as ${observe}`, `withDevContext as ${context}`, `devEffect as ${effect}`, `devInvoke as ${invoke}`] : []),
+    ...(targets.some((candidate) => [...candidate.effects.values()].some((operation) => operation.held)) ? [`devHeld as ${hold}`, `devRelease as ${release}`] : []),
     ...(targets.some((candidate) => candidate.trusted.size) ? [`devTrusted as ${trusted}`] : []),
     ...(externals.length ? [`devExternalStub as ${stub}`, `devExternalNamespace as ${namespace}`] : []),
   ];

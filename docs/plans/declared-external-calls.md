@@ -51,8 +51,8 @@ Delivery comes in slices, each centered on a named Epic callable. A slice is jud
 ### 2. Arguments and requests
 
 - When a parameter is a destructuring pattern without a rest element, record only the properties it binds. The body cannot observe the others, and `arguments` is already unsupported. Of Epic's 65 loaders and actions, 58 take `request`; recording the whole argument object would also encode `context.serverBuild`.
-- When a value from the callable's own arguments is passed to a declared call, record it as a reference such as `$0.request`, not by value.
-- Encode a `Request` argument as its URL, its method, and only the headers that analyzed code reads by literal name. Reading any other header blocks the callable. Existing privacy rules ([sensitive.ts](../../src/sensitive.ts)) still reject `cookie` and `authorization` values the callable reads itself.
+- When a `Request` from the callable's own arguments is passed to a declared call, record it as a reference such as `$0.request`, not by value (narrowed to `Request` 2026-12-24).
+- Encode a `Request` argument as its URL and method only. Reading anything else from it blocks the callable ([ADR 0001](../adr/0001-record-requests-by-reference.md); amended 2026-12-24).
 
 ### 3. Replay
 
@@ -68,7 +68,7 @@ Delivery comes in slices, each centered on a named Epic callable. A slice is jud
 
 ### 5. Web platform values and trusted packages
 
-- Add built-in encodings for `Headers`, `Response`, `Request` and `FormData`. Make request body readers traced reads, as fetch response body readers already are. Bump `DEV_CATALOG_VERSION`.
+- Add built-in encodings for `Response`, `Request` and `FormData`. Request body readers are deferred (amended 2026-12-24). Bump `DEV_CATALOG_VERSION`.
 - Development capture honors the existing `trustedPackages` configuration ([trusted-packages.md](../trusted-packages.md)): explicit, version-bound, no built-in entries. A trusted export executes at replay and is not analyzed. This is for deterministic libraries, which should run, not be recorded. Recording `twMerge` would reduce `cn`'s case to "`twMerge` returned X, so `cn` returns X".
 
 ### 6. Measurement
@@ -102,6 +102,18 @@ The following are reaffirmed:
 - no fallback to real I/O;
 - V1 stays frozen.
 
+These were confirmed on 2026-12-24, after [measuring Epic's authentication targets](../pilots/epic-auth-eligibility-2026-12-23.md):
+
+| Previous rule | New rule |
+|---|---|
+| A declared call's result must be data. | It may also return or throw a `Response` without a body. |
+| Record the request headers that analyzed code reads by name, and trace body reads. | Record only the URL and method. Both extensions wait for a reachable target. |
+| Any value from the callable's arguments may become a reference. | Only a `Request` may, at any depth. Other data stays recorded by value. |
+| Values passed between declared calls are out of scope. | A synchronous declared call written directly as another declared call's argument is recorded as a result reference. |
+| `TypedSql` is recorded through a Value Adapter. | A result reference replaces it. The search loader refuses adapted values, and Prisma's browser build has no `TypedSql`. |
+| Module code that reads `process.env` taints only what uses the value, in both realms. | In the browser, project code that reads `process` while loading makes every importer ineligible, because the read throws. Reads that Vite's `define` or a `typeof process` test covers are exempt. |
+| Arguments are recorded as passed, even when the function declares no parameters. | A function that declares no parameters records nothing of a plain object passed to it. React Router passes loader arguments to Epic's logout loader, which ignores them. |
+
 Automatic interception of every unanalyzable call was considered and rejected. It would be silent rather than opted into, it records deterministic libraries that should run, and it inflates counts with cases that restate their recording.
 
 ## Testing Decisions
@@ -127,7 +139,7 @@ Automatic interception of every unanalyzable call was considered and rejected. I
 - JSX components and render output, classes, generators, closure and function-value serialization, and objects with behavior (sessions, fetchers, `useState` setters).
 - Declaring externals automatically, shipping built-in declarations or trust entries, or changing application dependencies to manufacture coverage.
 - Detecting drift between a recorded result and the external's current behavior. Recorded results go stale as fetch recordings do; re-recording is the remedy.
-- Result projection, opaque values passed between declared calls, and `console` as a declared write. Consider these only if a slice's evidence requires them.
+- Result projection, values passed between declared calls beyond result references, and `console` as a declared write. Consider these only if a slice's evidence requires them.
 
 ## Further Notes
 
