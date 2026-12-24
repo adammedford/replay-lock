@@ -12,6 +12,7 @@ const acceptanceFiles = [
   "test/acceptance/dev-conformance.test.mjs",
   "test/acceptance/dev-diagnostics.test.mjs",
   "test/acceptance/dev-externals.test.mjs",
+  "test/acceptance/dev-loader.test.mjs",
   "test/acceptance/dev-replay-environment.test.mjs",
   "test/acceptance/dev-pilots.test.mjs",
   "test/acceptance/pilot-human-review.test.mjs",
