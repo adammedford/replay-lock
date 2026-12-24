@@ -107,6 +107,9 @@ test('a database-backed loader records a found and a missing user, and replays w
   await verify(root, edit(loader, 'return { user, joined', 'return { joined'), 1, /OUTPUT_MISMATCH/);
   await verify(root, edit(loader, 'status: 404', 'status: 410'), 1, /OUTPUT_MISMATCH.*\$\.value\.status.*404.*410/);
   await verify(root, edit(loader, "ensure(user, 'User not found', { status: 404 })", 'if (!user) return null'), 1, /OUTPUT_MISMATCH/);
+  await put(root, 'node_modules/ensure/package.json', files['node_modules/ensure/package.json'].replace('1.2.0', '1.3.0'));
+  await verify(root, loader, 2, /REPLAY_SAFETY_REGRESSION/);
+  await put(root, 'node_modules/ensure/package.json', files['node_modules/ensure/package.json']);
   // Reading a property the recording left out is not a pass.
   await verify(root, edit(loader, '{ params }', '{ params, request }'), 2, /ARGUMENT_NOT_RECORDED.*arguments\[0\]\.request/);
   await verify(root, edit(edit(loader, '{ params }', 'args'), 'params.username', 'args.params.username'), 2, /ARGUMENT_NOT_RECORDED.*all of arguments\[0\]/);
@@ -306,6 +309,13 @@ test('recording never reads a stream the application made', async () => {
   await assert.rejects(async () => encodeDevCompletion(new Response(new ReadableStream({ pull(controller) { pulls++; controller.enqueue(new Uint8Array(1)); } }))), /UNSUPPORTED_VALUE/);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.ok(pulls <= 1, `${pulls} chunks were pulled`);
+  // The application's own byte stream cannot be told apart from data, only bounded.
+  let chunks = 0;
+  const bytes = new ReadableStream({ type: 'bytes', pull(controller) { chunks++; controller.enqueue(new Uint8Array(1)); } });
+  await assert.rejects(async () => encodeDevCompletion(new Response(bytes)), /OVERSIZED_OBSERVATION/);
+  assert.ok(chunks <= 6, `${chunks} chunks were pulled`);
+  const large = 'x'.repeat(200 * 1024);
+  for (const body of [large, new Blob([large])]) assert.equal((await encodeDevCompletion(new Response(body))).body.length, large.length);
 });
 
 test('promise-like and native results running in parallel replay in their recorded order', { timeout: 60000 }, async t => {

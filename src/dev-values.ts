@@ -71,7 +71,7 @@ const responseGetters = new Map((["status", "statusText", "headers", "body", "bo
   .map((key) => [key, NativeResponse && Object.getOwnPropertyDescriptor(NativeResponse.prototype, key)?.get] as const));
 const cloneResponse = NativeResponse?.prototype.clone;
 const headerEntries = (globalThis as { Headers?: typeof Headers }).Headers?.prototype.entries;
-const RESPONSE_BODY_MS = 250, RESPONSE_BODY_CHUNKS = 16;
+const RESPONSE_BODY_MS = 250, RESPONSE_BODY_CHUNKS = 4;
 const nullBodyStatuses = new Set([101, 204, 205, 304]);
 type DevResponse = Extract<DevValue, { kind: "response" }>;
 
@@ -158,6 +158,7 @@ export function encodeDevCompletion(value: unknown, options: DevCodecOptions = {
     if (responseGetters.get("body")!.call(value) === null) return sealResponse(head, null);
     // Bodies made from data are byte streams. Reading any other stream would run
     // the application's own source early, or more often than the application does.
+    // A byte stream of its own looks the same, so the chunk limit bounds that.
     try { (responseGetters.get("body")!.call(value) as ReadableStream).getReader({ mode: "byob" }).releaseLock(); } catch { fail(); }
     const body = responseGetters.get("body")!.call(cloneResponse!.call(value as Response)) as ReadableStream<Uint8Array>;
     return readBody(body).then((text) => coded(() => sealResponse(head, text)));
