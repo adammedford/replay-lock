@@ -38,4 +38,6 @@ The [2026-12-23 declared external calls run](epic-external-2026-12-23.md) is the
 
 The [2026-12-23 profile loader run](epic-loader-2026-12-23.md) is the first schema 4 evidence: Epic's Prisma-backed profile loader, replayed with its database deleted.
 
+The [2026-12-23 authentication measurement](epic-auth-eligibility-2026-12-23.md) is report-only: which authenticated Epic callables declarations can make eligible, and what still blocks the rest.
+
 The [issue #64 acceptance audit](issue-64-acceptance-audit.md) maps its delivered requirements to executable checks and preserved evidence, and distinguishes closure from the outstanding human-review gate in #105.
