@@ -44,4 +44,6 @@ The [2026-12-23 authentication measurement](epic-auth-eligibility-2026-12-23.md)
 
 The [2026-12-24 authentication run](epic-auth-2026-12-24.md) is the first schema 5 evidence: authenticated loaders and hooks captured without the session cookie, and browser latency before and after a faster analysis.
 
+The [visible-edit latency correction](edit-latency-2026-12-24.md) explains why visible-edit values in earlier browser reports are unreliable, and measures the current build again.
+
 The [issue #64 acceptance audit](issue-64-acceptance-audit.md) maps its delivered requirements to executable checks and preserved evidence, and distinguishes closure from the outstanding human-review gate in #105.

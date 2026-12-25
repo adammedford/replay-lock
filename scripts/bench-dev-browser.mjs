@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {createServer,connect} from 'node:net';
-import {cpus} from 'node:os';
+import {cpus,loadavg} from 'node:os';
 import {readFile,writeFile,rm,realpath,readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -19,7 +19,8 @@ const pluginText=',replaylock({dev:true})';
 
 /** Validate the evidence shape before calculating overhead; a timeout is never a latency sample. */
 export function compareBrowserLatency(report,limits){
-  assert.equal(report.schemaVersion,1);
+  // Schema 1 timed the edit with Playwright's polling, which adds up to 500 ms. It stays readable as evidence.
+  assert.ok([1,2].includes(report.schemaVersion),'unsupported browser latency schema');
   assert.equal(report.pairs,5);
   assert.equal(report.runs.length,10,'missing paired browser runs');
   const result={};
@@ -31,6 +32,7 @@ export function compareBrowserLatency(report,limits){
       const row=rows[0];assert.equal(row.status,'passed',`${mode} pair ${pair} did not complete`);
       assert.ok(Number.isFinite(row[metric])&&row[metric]>0,`invalid ${metric}`);
       assert.equal(row.cleanup?.ownedGroupExited,true,`leaked ${mode} process group`);
+      if(report.schemaVersion===2)assert.ok(Number.isFinite(row.hostBusyPercent)&&row.hostBusyPercent>=0,'missing host load');
       samples[mode].push(row[metric]);
     }
     const disabled=median(samples.disabled),enabled=median(samples.enabled);
@@ -42,6 +44,35 @@ export function compareBrowserLatency(report,limits){
     }
   }
   return result;
+}
+
+/**
+ * Report when an exact h1 text first appears, timed inside the page. Playwright's waitFor polls with a backoff that
+ * settles at 500 ms, so timing its return moves a sample by up to that much. The observer survives a full page reload.
+ */
+export async function observeHeading(page,text){
+  let seen;const first=new Promise(resolve=>{seen=resolve;});
+  await page.exposeBinding('__benchHeadingSeen',(_source,at)=>seen(at));
+  await page.addInitScript(expected=>{
+    const look=()=>{
+      for(const heading of document.querySelectorAll('h1'))if(heading.textContent===expected&&heading.getClientRects().length){
+        observer.disconnect();window.__benchHeadingSeen(Date.now());return;
+      }
+    };
+    const observer=new MutationObserver(look);
+    observer.observe(document,{subtree:true,childList:true,characterData:true});
+  },text);
+  return async timeout=>{
+    let timer;
+    try{return await Promise.race([first,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('EDIT_NOT_VISIBLE')),timeout);})]);}
+    finally{clearTimeout(timer);}
+  };
+}
+/** Share of all cores in use over one second, sampled before a trial starts its own processes. */
+async function hostBusyPercent(){
+  const sample=()=>cpus().reduce((sum,{times})=>{const total=Object.values(times).reduce((a,b)=>a+b,0);return {idle:sum.idle+times.idle,total:sum.total+total};},{idle:0,total:0});
+  const before=sample();await pause(1000);const after=sample();
+  return Math.round((1-(after.idle-before.idle)/(after.total-before.total))*1000)/10;
 }
 
 async function unusedPort(){
@@ -72,7 +103,7 @@ async function runOnce(root,mode,pair,configOriginal,routeOriginal){
   const configFile=path.join(root,'vite.config.ts'),routeFile=path.join(root,'app/routes/users/index.tsx');
   const port=await unusedPort();let child,browser,manifest,routeChanged=false;
   let transcript='',exitCode=null;
-  const row={pair,mode,status:'failed',port};
+  const row={pair,mode,status:'failed',port,hostBusyPercent:await hostBusyPercent(),loadAverage:loadavg()[0]};
   try{
     await writeFile(configFile,mode==='enabled'?configOriginal:configOriginal.replace(pluginText,''));
     // Each trial starts Vite with a cold dependency cache and a fresh browser.
@@ -94,10 +125,11 @@ async function runOnce(root,mode,pair,configOriginal,routeOriginal){
       await control(manifest,'start');
     }
     browser=await chromium.launch({headless:true});const page=await browser.newPage();page.setDefaultNavigationTimeout(150000);
+    const editVisible=await observeHeading(page,'Epic Notes Users Benchmark');
     let began=performance.now();await page.goto(`http://127.0.0.1:${port}/`);await page.locator('body').waitFor();row.coldPageMs=performance.now()-began;
     began=performance.now();await page.goto(`http://127.0.0.1:${port}/users?search=kody`);await page.getByRole('heading',{name:'Epic Notes Users'}).waitFor();row.navigationMs=performance.now()-began;
-    began=performance.now();await writeFile(routeFile,routeOriginal.replace(originalTitle,changedTitle));routeChanged=true;
-    await page.getByRole('heading',{name:'Epic Notes Users Benchmark'}).waitFor({timeout:60000});row.visibleHmrMs=performance.now()-began;
+    const edited=Date.now();routeChanged=true;await writeFile(routeFile,routeOriginal.replace(originalTitle,changedTitle));
+    row.visibleHmrMs=await editVisible(60000)-edited;
     if(manifest){const stopped=await control(manifest,'stop');row.recordingBlocks=stopped.recordingBlocks;}
     row.status='passed';
   }catch(error){row.error=String(error.message??error);row.outputTail=transcript.slice(-4000);}
@@ -128,7 +160,7 @@ export async function benchmarkBrowserLatency({root,output}){
   assert.ok(configOriginal.includes(pluginText),'expected pinned plugin wrapper');
   assert.equal(routeOriginal.split(originalTitle).length,2,'visible HMR target changed');
   const sourceRevision=await new Promise((resolve,reject)=>{const child=spawn('git',['rev-parse','HEAD'],{cwd:root});let output='';child.stdout.on('data',d=>output+=d);child.on('close',code=>code===0?resolve(output.trim()):reject(Error('source revision unavailable')));});
-  const report={schemaVersion:1,generatedAt:new Date().toISOString(),pairs:5,sourceRevision,measurement:'cold browser page, seeded search navigation, edit to visible HMR update',cachePolicy:'remove Vite dependency cache before each fresh server and browser',environment:{node:process.versions.node,platform:process.platform,arch:process.arch,cpu:cpus()[0]?.model},runnerSha256:sha256(await readFile(fileURLToPath(import.meta.url))),source:{packageJsonSha256:sha256(await readFile(path.join(root,'package.json'))),lockfileSha256:sha256(await readFile(path.join(root,'package-lock.json')))},runs:[]};
+  const report={schemaVersion:2,generatedAt:new Date().toISOString(),pairs:5,sourceRevision,measurement:'cold browser page, seeded search navigation, edit to heading visible, timed in the page',cachePolicy:'remove Vite dependency cache before each fresh server and browser',environment:{node:process.versions.node,platform:process.platform,arch:process.arch,cpu:cpus()[0]?.model},runnerSha256:sha256(await readFile(fileURLToPath(import.meta.url))),source:{packageJsonSha256:sha256(await readFile(path.join(root,'package.json'))),lockfileSha256:sha256(await readFile(path.join(root,'package-lock.json')))},runs:[]};
   try{
     for(let pair=0;pair<5;pair++)for(const mode of pair%2?['enabled','disabled']:['disabled','enabled']){
       console.log(`Browser pair ${pair+1}/5 ${mode}`);
