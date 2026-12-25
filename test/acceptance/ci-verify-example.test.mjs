@@ -60,9 +60,11 @@ test("repository and consumer workflows pin reviewed Actions and make their cach
     assert.match(example, pin);
     assert.deepEqual(example.match(pin).slice(1), ci.match(pin).slice(1), `${action} pins and release comments must agree`);
   }
+  // The repository runs its whole suite; a consumer only verifies its own cases.
+  assert.match(ci, /timeout-minutes: 25$/m);
+  assert.match(example, /timeout-minutes: 15$/m);
   for (const workflow of [ci, example]) {
     assert.match(workflow, /permissions:\n  contents: read/);
-    assert.match(workflow, /timeout-minutes: 15/);
     assert.match(workflow, /persist-credentials: false/);
     assert.match(workflow, /github\.event\.pull_request\.number \|\| github\.run_id/);
     assert.match(workflow, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
