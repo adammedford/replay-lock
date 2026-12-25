@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
 import ts from 'typescript';
 import { validatePilotReport, parseScan, PILOTS, externalsFor, stagesFor, workflowsFor } from '../../scripts/pilot-dev-manifest.mjs';
 import { seedReturnRegression, attachEpicMiddlewareHost, AUTH_EDITS, editEpicLoader, generateLogicMutants, LOADER_EDITS } from '../../scripts/pilot-dev-edit.mjs';
 import { checkBudget } from '../../scripts/bench-dev.mjs';
-import { compareBrowserLatency } from '../../scripts/bench-dev-browser.mjs';
+import { compareBrowserLatency, observeHeading } from '../../scripts/bench-dev-browser.mjs';
 const report=async phase=>JSON.parse(await readFile(new URL(`../../docs/pilots/${phase}.json`,import.meta.url),'utf8'));
 const command=(id,exitCode,argv=['node','verify'])=>({id,argv,cwd:'/app',exitCode,signal:null,errorCode:null,durationMs:1,outputSha256:'a'.repeat(64),outputBytes:1,excerpt:''});
 /** A synthetic schema 2 Epic pilot that completed the whole journey, for exercising the validator's mutation rules. */
@@ -260,4 +262,32 @@ test('browser latency comparison requires complete successful pairs and rejects 
   const leaking=structuredClone(report);leaking.runs[0].cleanup.ownedGroupExited=false;assert.throws(()=>compareBrowserLatency(leaking,limits),/leaked/);
   const slow=structuredClone(report);for(const row of slow.runs)if(row.mode==='enabled')row.visibleHmrMs=300;
   assert.throws(()=>compareBrowserLatency(slow,limits),/overhead exceeded budget/);
+  const loaded=structuredClone(report);loaded.schemaVersion=2;assert.throws(()=>compareBrowserLatency(loaded,limits),/missing host load/);
+  for(const row of loaded.runs)row.hostBusyPercent=5;
+  assert.equal(compareBrowserLatency(loaded,limits).visibleHmrMs.overheadMs,20);
+  assert.throws(()=>compareBrowserLatency({...report,schemaVersion:3},limits),/unsupported browser latency schema/);
+});
+test('the benchmark times a heading when it appears, not when a poll finds it',async()=>{
+  // 300 ms falls in the gap between Playwright's polls, which reported such changes about 500 ms late (#137).
+  const page=(title,script)=>`<!doctype html><h1>${title}</h1><script>${script}</script>`;
+  const server=createServer((request,response)=>{
+    response.setHeader('Content-Type','text/html');
+    response.end(request.url==='/reloaded'?page('Changed','window.at=Date.now()'):page('Original',request.url==='/reload'
+      ?"window.change=()=>setTimeout(()=>location.assign('/reloaded'),300)"
+      :"window.change=()=>setTimeout(()=>{window.at=Date.now();document.querySelector('h1').textContent='Changed'},300)"));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await chromium.launch({headless:true});
+  try{
+    for(const route of ['update','reload']){
+      const tab=await browser.newPage(),visible=await observeHeading(tab,'Changed');
+      await tab.goto(`http://127.0.0.1:${server.address().port}/${route}`);
+      await assert.rejects(visible(50),/EDIT_NOT_VISIBLE/);
+      await tab.evaluate(()=>window.change());
+      const seen=await visible(10000);
+      await tab.waitForFunction(()=>window.at);
+      const delay=Math.abs(seen-await tab.evaluate(()=>window.at));
+      assert.ok(delay<100,`${route} was reported ${delay} ms away from the change`);
+    }
+  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

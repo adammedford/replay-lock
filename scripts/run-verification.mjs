@@ -72,6 +72,7 @@ const browserFiles = new Set([
   "test/acceptance/dev-artifacts.test.mjs",
   "test/acceptance/dev-conformance.test.mjs",
   "test/acceptance/dev-integration.test.mjs",
+  "test/acceptance/dev-pilots.test.mjs",
   "test/acceptance/dev-reporting.test.mjs",
 ]);
 assertAcceptanceManifest();

@@ -1,6 +1,6 @@
 # Development responsiveness evidence
 
-[Spec #72](https://github.com/adammedford/replay-lock/issues/72) adopted ceilings of 2000 ms added median cold page load, 100 ms navigation and 2000 ms visible edit. The final five-pair report meets all three. Full browser reloads and SSR state resets remain; this does not introduce state-preserving HMR.
+[Spec #72](https://github.com/adammedford/replay-lock/issues/72) adopted ceilings of 2000 ms added median cold page load, 100 ms navigation and 2000 ms visible edit. The final five-pair report meets all three, but its visible-edit values carry a [timing error](edit-latency-2026-12-24.md) of up to 500 ms. The visible-edit limit is probably still met after correcting for it. Full browser reloads and SSR state resets remain; this does not introduce state-preserving HMR.
 
 | Stage | Cold page overhead | Navigation overhead | Visible edit overhead | Budget |
 | --- | ---: | ---: | ---: | --- |
